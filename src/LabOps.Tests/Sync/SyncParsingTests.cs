@@ -1,3 +1,4 @@
+using LabOps.App.ViewModels;
 using LabOps.Core.Repositories;
 using LabOps.Core.Sync;
 
@@ -85,5 +86,71 @@ public sealed class SyncParsingTests
             .ShouldContain("Open Setup and complete the GitHub step");
         SyncService.Friendly("fatal: could not read Username for 'https://github.com': terminal prompts disabled")
             .ShouldStartWith("GitHub did not accept your sign-in.");
+    }
+
+    [Theory]
+    [InlineData("projects/Lab/lab.yaml", "Lab")]
+    [InlineData("projects/Lab/Pilot/project.yaml", "Pilot")]
+    [InlineData("projects/Lab/Pilot/wiki.yaml", "Pilot")]
+    [InlineData("projects/Lab/Pilot/metadata/received/manifest.xlsx", "Pilot")]
+    [InlineData("projects/Lab/Pilot/layout/layout.json", "Pilot")]
+    [InlineData("projects/Lab/Pilot/2026-12-Pilot-DIA/experiment.yaml", "2026-12-Pilot-DIA")]
+    [InlineData("projects/notes.md", null)]
+    [InlineData("CLAUDE.md", null)]
+    [InlineData(".claude/skills/organize-metadata/SKILL.md", null)]
+    [InlineData("templates/project.example.yaml", null)]
+    public void An_unsaved_file_is_named_by_its_lab_project_or_experiment(string path, string? item) =>
+        UnsavedChanges.ItemOf(RepositoryProfile.Projects, path).ShouldBe(item);
+
+    [Fact]
+    public void Unsaved_files_are_parsed_exactly_with_rule_files_apart()
+    {
+        // As git status --porcelain=v1 -z --untracked-files=all writes it: a rename gives its new
+        // path, then its old one; spaces and accents are not quoted.
+        var z = " M projects/Lab/Pilot/2026-12-Pilot-DIA/experiment.yaml\0?? projects/Lab/Pilot/metadata/received/Sample list é.xlsx\0"
+            + " M .gitignore\0R  projects/Lab/Pilot/layout/new.json\0projects/Lab/Pilot/layout/old.json\0 D templates/old.yaml\0";
+
+        var changes = UnsavedChanges.Parse(z, RepositoryProfile.Projects);
+
+        changes.Records.Select(f => (f.Path, f.Change, f.Item)).ShouldBe([
+            ("projects/Lab/Pilot/2026-12-Pilot-DIA/experiment.yaml", "changed", "2026-12-Pilot-DIA"),
+            ("projects/Lab/Pilot/layout/new.json", "renamed", "Pilot"),
+            ("projects/Lab/Pilot/metadata/received/Sample list é.xlsx", "new", "Pilot"),
+        ]);
+        changes.Records[1].Paths.ShouldBe(["projects/Lab/Pilot/layout/new.json", "projects/Lab/Pilot/layout/old.json"]);
+        changes.RuleFiles.Select(f => (f.Path, f.Change)).ShouldBe([(".gitignore", "changed"), ("templates/old.yaml", "deleted")]);
+        UnsavedChanges.Parse("", RepositoryProfile.Projects).IsEmpty.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void The_commit_message_names_what_was_saved_in_the_style_of_the_apps_own()
+    {
+        static UnsavedFile Record(string item) => new($"projects/Lab/{item}/project.yaml", "changed", item, IsRecord: true);
+        static UnsavedFile Rule(string path) => new(path, "changed", null, IsRecord: false);
+
+        UnsavedChanges.CommitMessage([Record("UTD-TG-Dura"), Record("UTD-TG-Dura")])
+            .ShouldBe("UTD-TG-Dura: changes made outside LabOps");
+        UnsavedChanges.CommitMessage([Record("UTD-TG-Dura"), Rule("CLAUDE.md")])
+            .ShouldBe("UTD-TG-Dura, CLAUDE.md: changes made outside LabOps");
+        UnsavedChanges.CommitMessage([Record("A"), Record("B"), Record("C"), Record("D"), Record("E")])
+            .ShouldBe("A, B, C and 2 more: changes made outside LabOps");
+    }
+
+    [Fact]
+    public void The_status_bar_offers_to_save_only_while_the_projects_have_unsaved_changes()
+    {
+        Dictionary<RepositoryKind, SyncStatus> With(SyncStatus projects) => new()
+        {
+            [RepositoryKind.Projects] = projects,
+            [RepositoryKind.Quotes] = new(SyncState.UpToDate, LocalChanges: ["quotes/G/2026/A/quote.yaml"]),
+        };
+
+        MainViewModel.UnsavedLink(With(new(SyncState.UpToDate, LocalChanges: ["projects/Lab/Pilot/wiki.yaml"])))
+            .ShouldBe("Review and save unsaved changes...");
+        MainViewModel.UnsavedLink(With(new(SyncState.Ahead, Ahead: 1, LocalChanges: ["CLAUDE.md"]))).ShouldNotBeNull();
+        MainViewModel.UnsavedLink(With(new(SyncState.UpToDate))).ShouldBeNull();
+        // While the app is saving, the files are its own, about to be committed.
+        MainViewModel.UnsavedLink(With(new(SyncState.Syncing, LocalChanges: ["projects/Lab/Pilot/wiki.yaml"]))).ShouldBeNull();
+        MainViewModel.UnsavedLink(new Dictionary<RepositoryKind, SyncStatus>()).ShouldBeNull();
     }
 }

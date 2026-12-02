@@ -146,7 +146,11 @@ item keeps its conversation, so it can be continued later.
 Each person works on their own copy (clone) of each repository. The app commits each change on the
 computer at once, then shares it with GitHub in the background, and brings in everyone else's
 changes every 5 minutes. **Sync now** does that at once; **Reload** re-reads the copies on the
-computer without contacting GitHub. Two people working on different items never conflict, because
+computer without contacting GitHub. A change made outside the app, by a Claude session in a terminal
+or by `labops` run by hand, waits until someone saves it: **Review and save unsaved changes...** in
+the status bar lists each file and its change, and saves the ones chosen, with files that change the
+repository's rules (its instructions, skills, templates and checks) listed apart and saved only
+when chosen. Two people working on different items never conflict, because
 each item has its own folder. [How it works, step by step](flows.md) shows what happens when they
 do.
 

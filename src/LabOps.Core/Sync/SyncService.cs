@@ -305,6 +305,79 @@ public sealed partial class SyncService
         }
     }
 
+    /// <summary>
+    /// Every file changed in the copy and not committed, one by one, split into records and rule
+    /// files (see <see cref="UnsavedChanges"/>). The status bar's count is the same changes.
+    /// </summary>
+    public async Task<UnsavedChanges> ReadUnsavedAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // -z gives paths as they are, and all untracked files one by one rather than a new
+            // folder as one line, so each can be chosen.
+            var output = await _git.RequireAsync(["status", "--porcelain=v1", "-z", "--untracked-files=all"], cancellationToken)
+                .ConfigureAwait(false);
+            return UnsavedChanges.Parse(output, _profile);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// What changed in one unsaved file, as lines taken out (-) and added (+), so a person can judge
+    /// a change made outside the app before saving it. A new file is shown whole.
+    /// </summary>
+    public async Task<string> DiffAsync(UnsavedFile file, CancellationToken cancellationToken = default)
+    {
+        if (file.Change == "new" && file.OriginalPath is null && _git.RepositoryPath is { } root
+            && await _git.RunAsync(["ls-files", "--error-unmatch", "--", file.Path], cancellationToken).ConfigureAwait(false) is { Succeeded: false })
+        {
+            return await NewFileTextAsync(Path.Combine(root, file.Path.Replace('/', Path.DirectorySeparatorChar)), cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var diff = await _git.RunAsync(["-c", "core.quotePath=false", "diff", "--no-color", "HEAD", "--", .. file.Paths], cancellationToken)
+            .ConfigureAwait(false);
+        return diff.Succeeded
+            ? string.IsNullOrWhiteSpace(diff.StandardOutput) ? "No difference from the saved version." : diff.StandardOutput
+            : Friendly(diff.ErrorText);
+    }
+
+    /// <summary>A file git does not know yet, every line as added; a binary file (a spreadsheet, say) by its size.</summary>
+    internal static async Task<string> NewFileTextAsync(string path, CancellationToken ct)
+    {
+        const int largest = 1_000_000;
+        var info = new FileInfo(path);
+        if (!info.Exists)
+        {
+            return "The file is no longer there.";
+        }
+
+        var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+        if (bytes.Length > largest || bytes.AsSpan(0, Math.Min(bytes.Length, 8000)).Contains((byte)0))
+        {
+            return $"A new file of {Math.Max(1, (info.Length + 1023) / 1024):N0} KB, which cannot be shown as text.";
+        }
+
+        var lines = System.Text.Encoding.UTF8.GetString(bytes).Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n').Split('\n');
+        return "A new file:\n\n" + string.Join("\n", lines.Select(l => "+" + l));
+    }
+
+    /// <summary>
+    /// Saves changes made outside the app (by a Claude session in a terminal, or <c>labops</c> run by
+    /// hand): commits exactly <paramref name="files"/>, after the same pre-commit check as any save,
+    /// and syncs. Nothing else is committed, even when it is already staged; a refused change is
+    /// unstaged and left in the files.
+    /// </summary>
+    public Task<SaveResult> SaveChangesAsync(IReadOnlyList<UnsavedFile> files, CancellationToken cancellationToken = default) =>
+        files.Count == 0
+            ? SyncAsync(cancellationToken)
+            : SaveAsync([.. files.SelectMany(f => f.Paths).Distinct(StringComparer.Ordinal)], UnsavedChanges.CommitMessage(files),
+                cancellationToken);
+
     /// <summary>Brings in other people's work and shares any local commits.</summary>
     public async Task<SaveResult> SyncAsync(CancellationToken cancellationToken = default)
     {
@@ -368,6 +441,10 @@ public sealed partial class SyncService
 
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         await _git.RequireAsync(["add", "-A", "--", .. paths], ct).ConfigureAwait(false);
+        if (!localOnly)
+        {
+            await UnstageOthersAsync(paths, ct).ConfigureAwait(false);
+        }
 
         // Exit code 1 means something is staged; 0 means there is nothing to commit.
         var staged = await _git.RunAsync(["diff", "--cached", "--quiet"], ct).ConfigureAwait(false);
@@ -409,6 +486,28 @@ public sealed partial class SyncService
         _log.LogInformation("Committed: {Message} ({Milliseconds} ms)", message,
             (int)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         return true;
+    }
+
+    /// <summary>
+    /// Unstages anything staged outside <paramref name="paths"/>, so a commit holds only what it
+    /// was asked to save. A Claude session or a terminal can stage a file with <c>git add</c>
+    /// (CLAUDE.md, say); <c>git commit</c> commits the whole index, so without this the next save
+    /// of a step would share that file with everyone, unseen. The change stays in the file.
+    /// </summary>
+    private async Task UnstageOthersAsync(IReadOnlyList<string> paths, CancellationToken ct)
+    {
+        var scopes = paths.Select(p => p.TrimEnd('/')).ToList();
+        var staged = (await _git.RequireAsync(["diff", "--cached", "--name-only", "-z", "--no-renames"], ct).ConfigureAwait(false))
+            .Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        var others = staged.Where(f => !scopes.Any(s => s is "" or "." || f == s || f.StartsWith(s + "/", StringComparison.Ordinal)))
+            .ToList();
+        if (others.Count == 0)
+        {
+            return;
+        }
+
+        _log.LogInformation("Left out of the commit, staged elsewhere: {Files}", string.Join(", ", others));
+        await _git.RequireAsync(["reset", "--quiet", "--", .. others], ct).ConfigureAwait(false);
     }
 
     private async Task<SaveResult> SyncCoreAsync(CancellationToken ct)

@@ -1,0 +1,51 @@
+<Window x:Class="LabOps.App.Views.SaveChangesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="720" MaxHeight="760" SizeToContent="Height" WindowStartupLocation="CenterOwner"
+        FontFamily="Segoe UI" FontSize="13" Foreground="{StaticResource TextBrush}" ShowInTaskbar="False">
+    <Window.Resources>
+        <!-- One file: a box to choose it, what happened to it, and a link to see the change. -->
+        <DataTemplate x:Key="FileRow">
+            <DockPanel Margin="0,2">
+                <Button DockPanel.Dock="Right" Content="Show change" Style="{StaticResource LinkButton}" Margin="12,0,0,0"
+                        Click="OnShow" VerticalAlignment="Center" />
+                <CheckBox IsChecked="{Binding IsChosen}" VerticalAlignment="Center">
+                    <TextBlock TextTrimming="CharacterEllipsis" ToolTip="{Binding File.Path}">
+                        <Run Text="{Binding Label, Mode=OneWay}" />
+                        <Run Text="{Binding File.Change, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" />
+                    </TextBlock>
+                </CheckBox>
+            </DockPanel>
+        </DataTemplate>
+    </Window.Resources>
+    <DockPanel Margin="20">
+        <TextBlock DockPanel.Dock="Top" Text="Save changes made outside LabOps" Style="{StaticResource Heading}" FontSize="15" />
+        <TextBlock x:Name="Message" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,8,0,12" Style="{StaticResource Muted}" />
+
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <Button Content="Cancel" IsCancel="True" />
+            <Button x:Name="SaveButton" Content="Check and save" IsDefault="True" Click="OnSave" Style="{StaticResource PrimaryButton}" Margin="0" />
+        </StackPanel>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <StackPanel x:Name="RecordsPanel">
+                    <TextBlock Text="Records" FontWeight="SemiBold" />
+                    <TextBlock TextWrapping="Wrap" Style="{StaticResource Muted}" Margin="0,2,0,6"
+                               Text="Labs, projects and experiments: their records, wiki text, sample tables and layouts. They are saved like a change made here." />
+                    <ItemsControl x:Name="Records" ItemTemplate="{StaticResource FileRow}" />
+                </StackPanel>
+
+                <Border x:Name="RulesPanel" Background="{StaticResource WarnLightBrush}" BorderBrush="#F79009" BorderThickness="1"
+                        Padding="10,8" Margin="0,16,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Rule files" FontWeight="SemiBold" />
+                        <TextBlock TextWrapping="Wrap" Margin="0,2,0,6"
+                                   Text="These are outside every project: instructions for Claude, skills, templates, the commit check, GitHub workflows, .gitignore or the README. Saving one changes the rules for everyone who uses the repository, so none is chosen for you. Look at each change and choose it only if everyone should have it; whatever is not chosen stays on this computer, unsaved." />
+                        <ItemsControl x:Name="Rules" ItemTemplate="{StaticResource FileRow}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

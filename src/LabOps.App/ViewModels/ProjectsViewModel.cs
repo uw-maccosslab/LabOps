@@ -1507,6 +1507,65 @@ public sealed partial class ProjectsViewModel : ObservableObject
         }
     }
 
+    // -- Changes made outside the app ----------------------------------------------------------
+
+    /// <summary>
+    /// Saves what was changed in the projects outside the app: a Claude session in a terminal, or
+    /// <c>labops projects ...</c> run by hand, edits the files and commits nothing, and the app's
+    /// own saves take only the item it is changing. The person sees each file and its change,
+    /// chooses, and the choice passes the same check as any save. Rule files (CLAUDE.md, skills,
+    /// templates, the hook) are listed apart and saved only when chosen one by one.
+    /// </summary>
+    public async Task SaveOutsideChangesAsync()
+    {
+        if (Repository is not { } repository)
+        {
+            return;
+        }
+
+        await PullFirstAsync().ConfigureAwait(true);
+        var changes = await repository.Sync.ReadUnsavedAsync().ConfigureAwait(true);
+        if (changes.IsEmpty)
+        {
+            await repository.Sync.RefreshAsync(fetch: false).ConfigureAwait(true);
+            MessageBox.Show("Everything in the lab projects is saved.", AppInfo.ProductName);
+            return;
+        }
+
+        if (SaveChangesWindow.Ask(Application.Current.MainWindow, "the lab projects", changes,
+                file => repository.Sync.DiffAsync(file)) is not { } chosen)
+        {
+            return;
+        }
+
+        SaveResult? result = null;
+        await _work.RunAsync("Checking and saving...", async () =>
+            result = await repository.Sync.SaveChangesAsync(chosen).ConfigureAwait(true)).ConfigureAwait(true);
+        if (result is null)
+        {
+            return;
+        }
+
+        if (!result.Succeeded)
+        {
+            await HandleSaveResultAsync(result).ConfigureAwait(true);
+            return;
+        }
+
+        _log.LogInformation("Saved {Count} file(s) changed outside LabOps: {Files}", chosen.Count, string.Join(", ", chosen.Select(f => f.Path)));
+        // Their projects' wiki pages show the change once the reload has read it, as after any save.
+        var projects = chosen.Where(f => f.IsRecord && repository.Profile.IsItemPath(f.Path))
+            .Select(f => repository.Profile.ItemFolder(f.Path).Split('/').Last()).Distinct();
+        foreach (var project in projects)
+        {
+            _wikiAfterReload.Add(project);
+        }
+
+        await ReloadAsync(Selected?.Name).ConfigureAwait(true);
+        var left = chosen.Count < changes.Records.Count + changes.RuleFiles.Count;
+        _work.Notice = left ? "Saved the chosen changes; the rest stay unsaved on this computer." : "Saved and shared.";
+    }
+
     // -- helpers -----------------------------------------------------------------------------
 
     /// <summary>
