@@ -1523,8 +1523,36 @@ public sealed partial class ProjectsViewModel : ObservableObject
             return;
         }
 
-        await PullFirstAsync().ConfigureAwait(true);
-        var changes = await repository.Sync.ReadUnsavedAsync().ConfigureAwait(true);
+        // A rebase someone started in a terminal is theirs to finish; a commit now would land inside it.
+        if (repository.Sync.RebaseInProgress)
+        {
+            MessageBox.Show(SyncService.RebaseByHandMessage, AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        // Start from everyone's latest work. When that sync stops (a conflict, a rebase in the way),
+        // say why and go no further; offline is fine, as the commit then waits on this computer.
+        SaveResult? pulled = null;
+        UnsavedChanges? changes = null;
+        await _work.RunAsync("Reading unsaved changes...", async () =>
+        {
+            pulled = await WorkTracker.PullFirstAsync(repository).ConfigureAwait(true);
+            if (pulled is null || pulled.Succeeded || (pulled.Conflict is null && repository.Sync.Status.State == SyncState.Offline))
+            {
+                changes = await repository.Sync.ReadUnsavedAsync().ConfigureAwait(true);
+            }
+        }).ConfigureAwait(true);
+
+        if (changes is null)
+        {
+            if (pulled is { Succeeded: false })
+            {
+                await HandleSaveResultAsync(pulled).ConfigureAwait(true);
+            }
+
+            return;
+        }
+
         if (changes.IsEmpty)
         {
             await repository.Sync.RefreshAsync(fetch: false).ConfigureAwait(true);

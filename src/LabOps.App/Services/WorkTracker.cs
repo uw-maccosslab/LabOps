@@ -111,7 +111,7 @@ public sealed partial class WorkTracker(ILogger<WorkTracker> log) : ObservableOb
         {
             var why = repository.Profile.Kind == RepositoryKind.Protocols
                 ? "Nothing was saved. A published version of a protocol never changes, and the check refused this:\n\n- "
-                : "Nothing was saved. The check found information that must not go into the shared repository:\n\n- ";
+                : "Nothing was saved. The check found problems in the files:\n\n- ";
             MessageBox.Show(
                 why + string.Join("\n- ", refused) + "\n\nFix these in the files, then try again.",
                 AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);

@@ -68,9 +68,11 @@ public partial class SaveChangesWindow : Window
         {
             text = await _diff(row.File).ConfigureAwait(true);
         }
-        catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException)
+        // An async void handler's exception would reach the dispatcher and close the app; showing
+        // the change is only a look, so whatever stops it (git missing, a timeout) is just said.
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            text = ex.Message;
+            text = "The change could not be shown: " + ex.Message;
         }
 
         TextWindow.Show(this, $"{row.File.Path} ({row.File.Change})", text);
