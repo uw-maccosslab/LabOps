@@ -174,8 +174,7 @@ Quotes:
 - Everything you do is saved to GitHub right away, and other people's work arrives on its own.
 
 In the Claude pane, **Ctrl+V** attaches a screen capture or files copied in File Explorer, as
-dropping them there does. In the Projects area you confirm a picture holds nothing identifying
-before Claude sees it.
+dropping them there does.
 
 ## Developing
 
