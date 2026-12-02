@@ -43,6 +43,14 @@ public sealed class RepoConfigTests
     [InlineData("nonsense", 0, 0, 0)]
     public void Versions_parse_without_prerelease_suffixes(string text, int major, int minor, int build) =>
         AppInfo.ParseVersion(text).ShouldBe(new Version(major, minor, build));
+
+    [Fact]
+    public void The_window_title_names_the_version_without_build_metadata()
+    {
+        AppInfo.WindowTitle.ShouldBe($"LabOps {AppInfo.InformationalVersion}");
+        AppInfo.WindowTitle.ShouldNotContain("+");
+        AppInfo.Version.ShouldNotBe(new Version(0, 0, 0));
+    }
 }
 
 public sealed class QuoteSearchTests

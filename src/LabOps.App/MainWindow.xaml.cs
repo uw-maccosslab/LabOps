@@ -20,6 +20,7 @@ public partial class MainWindow : Window
         _vm = vm;
         _paths = paths;
         InitializeComponent();
+        Title = AppInfo.WindowTitle;
         // The preview loads while the Quotes area is hidden, and a page loaded hidden is never
         // drawn: it is loaded again when the preview shows.
         _previewLoads = WebViewGuard.RedrawWhenShown(Preview, ShowPreview);
@@ -146,7 +147,7 @@ public partial class MainWindow : Window
         e.Cancel = true;
         _shutDown = true;
         IsEnabled = false;
-        Title = $"{AppInfo.ProductName}: closing...";
+        Title = $"{AppInfo.WindowTitle}: closing...";
         try
         {
             await _vm.ShutdownAsync().WaitAsync(TimeSpan.FromSeconds(10));

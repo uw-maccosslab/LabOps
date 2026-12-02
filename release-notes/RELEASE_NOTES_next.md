@@ -34,6 +34,8 @@ the GitHub Release description and fails if it is missing.
   as any save, committed exactly the files chosen with a message naming them (for example
   `UTD-TG-Dura, 2026-12-GH-ASO-DIA: changes made outside LabOps`), shared them, and updated those
   projects' wiki pages. A change the check refused was reported, unstaged and left in the files.
+- **The title bar showed the version**, for example "LabOps 26.18.2", so anyone reporting a problem
+  could say which version they ran without opening **Logs**.
 
 ## Bug Fixes
 

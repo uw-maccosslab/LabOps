@@ -44,6 +44,12 @@ public static class AppInfo
     /// <summary>Parsed <see cref="InformationalVersion"/>, for comparison with min_app_version.</summary>
     public static Version Version { get; } = ParseVersion(InformationalVersion);
 
+    /// <summary>
+    /// The main window's title, e.g. <c>LabOps 26.18.2</c>: whoever reports a problem can say which
+    /// version they run without opening the logs.
+    /// </summary>
+    public static string WindowTitle { get; } = $"{ProductName} {InformationalVersion}";
+
     /// <summary>Runtime identifier of this build, e.g. <c>win-x64</c>.</summary>
     public static string RuntimeIdentifier { get; } =
         $"win-{RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()}";
