@@ -148,7 +148,8 @@ public sealed class MarkerCheck(string clone, string marker = "SECRET") : IPreCo
     public Task<IReadOnlyList<CommitProblem>> CheckStagedAsync(CancellationToken cancellationToken)
     {
         Calls++;
-        var staged = GitFixture.Git(clone, "diff", "--cached", "--name-only").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        // As the engine's check does: a deleted file has nothing to read.
+        var staged = GitFixture.Git(clone, "diff", "--cached", "--name-only", "--diff-filter=ACMRT").Split('\n', StringSplitOptions.RemoveEmptyEntries);
         IReadOnlyList<CommitProblem> problems = staged
             .Where(f => GitFixture.Git(clone, "show", $":{f.Trim()}").Contains(marker, StringComparison.Ordinal))
             .Select(f => new CommitProblem("ERROR", $"{f.Trim()}: contains {marker}"))

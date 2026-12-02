@@ -161,6 +161,79 @@ public sealed class OutsideChangesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_move_and_a_removal_staged_in_a_terminal_are_saved()
+    {
+        // git mv and git rm leave the old paths in neither the files nor the index.
+        var alice = _git.Clone("Alice");
+        GitFixture.Git(alice, "mv", "projects/Lab/project.yaml", "projects/Lab/lab.yaml");
+        GitFixture.Git(alice, "rm", "--quiet", "projects/Lab/2026-10-Pilot/experiment.yaml");
+        var sync = _git.ProjectsSyncFor(alice, new MarkerCheck(alice));
+        var changes = await sync.ReadUnsavedAsync();
+        changes.Records.Select(f => (f.Path, f.Change, f.OriginalPath)).ShouldBe([
+            ("projects/Lab/2026-10-Pilot/experiment.yaml", "deleted", null),
+            ("projects/Lab/lab.yaml", "renamed", "projects/Lab/project.yaml"),
+        ]);
+
+        var result = await sync.SaveChangesAsync(changes.Records);
+
+        result.Succeeded.ShouldBeTrue($"{result.Error}");
+        result.Committed.ShouldBeTrue();
+        GitFixture.Git(_git.Clone("Checker"), "ls-files", "projects").ShouldBe("projects/Lab/lab.yaml\n");
+    }
+
+    [Fact]
+    public async Task Moving_a_rule_file_into_a_project_must_be_chosen_as_a_rule_file()
+    {
+        var alice = EditedOutsideTheApp();
+        GitFixture.Git(alice, "mv", "README.md", "projects/Lab/Pilot/README.md");
+
+        var changes = await _git.ProjectsSyncFor(alice, new MarkerCheck(alice)).ReadUnsavedAsync();
+
+        var moved = changes.RuleFiles.Where(f => f.Path == "projects/Lab/Pilot/README.md").ShouldHaveSingleItem();
+        moved.ShouldSatisfyAllConditions(f => f.IsRecord.ShouldBeFalse(), f => f.OriginalPath.ShouldBe("README.md"), f => f.Item.ShouldBeNull());
+        changes.Records.ShouldAllBe(f => f.Path != "projects/Lab/Pilot/README.md");
+    }
+
+    [Fact]
+    public async Task Setting_aside_keeps_unsaved_rule_files_in_place()
+    {
+        // Rule files left unsaved, one staged in a terminal, are no part of a conflict and must
+        // survive the reset that a set-aside makes.
+        var alice = _git.Clone("Alice");
+        var bob = _git.Clone("Bob");
+        GitFixture.Write(alice, "projects/Lab/2026-10-Pilot/experiment.yaml", "experiment: 2026-10-Pilot\nsamples: 12\n");
+        (await _git.ProjectsSyncFor(alice, new MarkerCheck(alice)).SaveAsync(["projects"], "Alice")).Succeeded.ShouldBeTrue();
+        GitFixture.Write(bob, "projects/Lab/2026-10-Pilot/experiment.yaml", "experiment: 2026-10-Pilot\nsamples: 14\n");
+        GitFixture.Write(bob, "README.md", "# Bob's rules\n");
+        GitFixture.Write(bob, "CLAUDE.md", "Bob's instructions\n");
+        GitFixture.Write(bob, ".gitattributes", "* text=auto eol=lf\n*.md text\n");
+        GitFixture.Git(bob, "add", ".gitattributes");
+        var sync = _git.ProjectsSyncFor(bob, new MarkerCheck(bob));
+        (await sync.SaveAsync(["projects"], "Bob")).Conflict.ShouldNotBeNull();
+
+        var branch = await sync.SetAsideAsync();
+
+        GitFixture.Git(bob, "show", $"{branch}:projects/Lab/2026-10-Pilot/experiment.yaml").ShouldContain("samples: 14");
+        GitFixture.Read(bob, "projects/Lab/2026-10-Pilot/experiment.yaml").ShouldContain("samples: 12");
+        GitFixture.Read(bob, "README.md").ShouldBe("# Bob's rules\n");
+        GitFixture.Read(bob, "CLAUDE.md").ShouldBe("Bob's instructions\n");
+        GitFixture.Read(bob, ".gitattributes").ShouldContain("*.md text");
+        GitFixture.Git(bob, "stash", "list").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_large_new_file_is_described_by_its_size_without_being_read()
+    {
+        var alice = _git.Clone("Alice");
+        GitFixture.Write(alice, "projects/Lab/Pilot/metadata/received/big.csv", new string('x', 2_000_000));
+
+        var text = await SyncService.NewFileTextAsync(Path.Combine(alice, "projects", "Lab", "Pilot", "metadata", "received", "big.csv"),
+            TestContext.Current.CancellationToken);
+
+        text.ShouldBe("A new file of 1,954 KB, which cannot be shown as text.");
+    }
+
+    [Fact]
     public async Task Nothing_chosen_commits_nothing()
     {
         var alice = EditedOutsideTheApp();

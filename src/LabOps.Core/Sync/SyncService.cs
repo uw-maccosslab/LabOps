@@ -356,8 +356,9 @@ public sealed partial class SyncService
             return "The file is no longer there.";
         }
 
-        var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
-        if (bytes.Length > largest || bytes.AsSpan(0, Math.Min(bytes.Length, 8000)).Contains((byte)0))
+        // The size first: a raw file or a large attachment is never read just to say it is too big.
+        var bytes = info.Length > largest ? [] : await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+        if (info.Length > largest || bytes.AsSpan(0, Math.Min(bytes.Length, 8000)).Contains((byte)0))
         {
             return $"A new file of {Math.Max(1, (info.Length + 1023) / 1024):N0} KB, which cannot be shown as text.";
         }
@@ -423,7 +424,17 @@ public sealed partial class SyncService
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // Anything not yet committed goes onto the set-aside branch too, before the reset.
+            // Uncommitted changes outside the item folder (CLAUDE.md, a skill, the hook, edited in a
+            // terminal and not chosen for saving) are no part of the conflict, and the reset below
+            // would erase them: they are kept in git's stash and put back after it. Should that
+            // fail, the set-aside stops here rather than lose them.
+            var stashes = await StashCountAsync(cancellationToken).ConfigureAwait(false);
+            await _git.RequireAsync(["stash", "push", "--include-untracked", "--quiet",
+                "-m", "LabOps: files outside the item folder, kept through a set-aside",
+                "--", ".", $":(exclude){_profile.RootFolder}"], cancellationToken).ConfigureAwait(false);
+            var stashed = await StashCountAsync(cancellationToken).ConfigureAwait(false) > stashes;
+
+            // Anything not yet committed in the item folder goes onto the set-aside branch too, before the reset.
             await CommitAsync([_profile.RootFolder], "Set aside after a conflict", cancellationToken, localOnly: true).ConfigureAwait(false);
 
             var branch = $"set-aside/{DateTime.Now:yyyyMMdd-HHmmss}";
@@ -431,6 +442,11 @@ public sealed partial class SyncService
             await _git.RequireAsync(["fetch", "--quiet", Remote, Branch], cancellationToken).ConfigureAwait(false);
             await _git.RequireAsync(["reset", "--hard", $"{Remote}/{Branch}"], cancellationToken).ConfigureAwait(false);
             _log.LogWarning("Set the local version aside on {Branch} and reset main to GitHub.", branch);
+            if (stashed && await _git.RunAsync(["stash", "pop", "--quiet"], cancellationToken).ConfigureAwait(false) is { Succeeded: false } popped)
+            {
+                _log.LogWarning("Could not put back the changes outside the item folder; they stay in git's stash: {Error}",
+                    popped.ErrorText.Trim());
+            }
 
             Publish((await ReadStatusAsync(cancellationToken).ConfigureAwait(false)) with { LastSynced = DateTimeOffset.Now });
             RepositoryUpdated?.Invoke();
@@ -450,7 +466,13 @@ public sealed partial class SyncService
         }
 
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        await _git.RequireAsync(["add", "-A", "--", .. paths], ct).ConfigureAwait(false);
+        // A path gone from both the files and the index (a git rm or git mv already staged in a
+        // terminal) would stop git add with "did not match any files"; its change is staged already.
+        var present = await PresentAsync(paths, ct).ConfigureAwait(false);
+        if (present.Count > 0)
+        {
+            await _git.RequireAsync(["add", "-A", "--", .. present], ct).ConfigureAwait(false);
+        }
         if (!localOnly)
         {
             await UnstageOthersAsync(paths, ct).ConfigureAwait(false);
@@ -496,6 +518,26 @@ public sealed partial class SyncService
         _log.LogInformation("Committed: {Message} ({Milliseconds} ms)", message,
             (int)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         return true;
+    }
+
+    /// <summary>The paths that are in the working folder or the index, which git add can take.</summary>
+    private async Task<IReadOnlyList<string>> PresentAsync(IReadOnlyList<string> paths, CancellationToken ct)
+    {
+        var root = _git.RepositoryPath ?? "";
+        var missing = paths.Where(p => !Path.Exists(Path.Combine(root, p.Replace('/', Path.DirectorySeparatorChar)))).ToList();
+        if (missing.Count == 0)
+        {
+            return paths;
+        }
+
+        var tracked = (await _git.RequireAsync(["ls-files", "-z", "--", .. missing], ct).ConfigureAwait(false))
+            .Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        var gone = missing.Where(p =>
+        {
+            var scope = p.TrimEnd('/');
+            return !tracked.Any(t => t == scope || t.StartsWith(scope + "/", StringComparison.Ordinal));
+        }).ToHashSet(StringComparer.Ordinal);
+        return [.. paths.Where(p => !gone.Contains(p))];
     }
 
     /// <summary>

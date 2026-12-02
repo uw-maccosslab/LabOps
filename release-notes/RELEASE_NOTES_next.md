@@ -41,6 +41,10 @@ the GitHub Release description and fails if it is missing.
   staging area, so a file someone had staged in a terminal (`git add CLAUDE.md`, say) was shared
   with the next step marked done, unseen. A save then committed only what it was asked to; anything
   else staged was unstaged and stayed changed on the computer.
+- **Setting a change aside no longer erased edits outside the projects.** After a conflict, **Set
+  your version aside** kept the projects' unsaved changes on the set-aside branch but reset every
+  other file to GitHub's version, so an unsaved edit to `CLAUDE.md`, a skill, a template or the
+  hook was lost. Those edits were then kept through the reset and stayed in their files, unsaved.
 - **A refused save no longer spoke of identifying information.** When the projects' check refused
   a save (a record that did not parse, a file from `inbox/`, a link, a file over 25 MB), the message
   still said it had found information that must not be shared, left from the retired identifier
