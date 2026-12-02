@@ -184,7 +184,9 @@ public sealed partial class ProjectsViewModel : ObservableObject
         var keep = select ?? Selected?.Name;
         try
         {
-            var includeClosed = ShowClosed;
+            // A wiki page waiting for this reload may belong to a closed project the list hides;
+            // reading the closed ones too keeps it from being dropped with the queue below.
+            var includeClosed = ShowClosed || _wikiAfterReload.Count > 0;
             var list = await _engine.ListAsync(includeClosed).ConfigureAwait(true);
             if (!includeClosed && list.ClosedHidden > 0 && keep is not null
                 && !list.Labs.Any(lab => lab.Projects.Any(p => p.Project == keep)))
@@ -1523,6 +1525,15 @@ public sealed partial class ProjectsViewModel : ObservableObject
             return;
         }
 
+        // As for every other change: an app older than the repository requires must not commit to it.
+        if (repository.AppTooOld)
+        {
+            MessageBox.Show("This copy of LabOps is older than the lab projects require, so it cannot save to them. "
+                + "Update LabOps (the banner at the top says how), then try again.", AppInfo.ProductName,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         // A rebase someone started in a terminal is theirs to finish; a commit now would land inside it.
         if (repository.Sync.RebaseInProgress)
         {
@@ -1574,24 +1585,46 @@ public sealed partial class ProjectsViewModel : ObservableObject
             return;
         }
 
+        // Committed but not shared (offline, a file open in Excel) is still saved on this computer,
+        // as an in-app save is: the list and the wiki pages follow, and the next sync shares it.
+        if (result.Committed)
+        {
+            _log.LogInformation("Saved {Count} file(s) changed outside LabOps: {Files}", chosen.Count,
+                string.Join(", ", chosen.Select(f => f.Path)));
+            await QueueWikiPagesAsync(repository, chosen).ConfigureAwait(true);
+            await ReloadAsync(Selected?.Name).ConfigureAwait(true);
+        }
+
         if (!result.Succeeded)
         {
             await HandleSaveResultAsync(result).ConfigureAwait(true);
             return;
         }
 
-        _log.LogInformation("Saved {Count} file(s) changed outside LabOps: {Files}", chosen.Count, string.Join(", ", chosen.Select(f => f.Path)));
-        // Their projects' wiki pages show the change once the reload has read it, as after any save.
-        var projects = chosen.Where(f => f.IsRecord && repository.Profile.IsItemPath(f.Path))
-            .Select(f => repository.Profile.ItemFolder(f.Path).Split('/').Last()).Distinct();
-        foreach (var project in projects)
-        {
-            _wikiAfterReload.Add(project);
-        }
-
-        await ReloadAsync(Selected?.Name).ConfigureAwait(true);
         var left = chosen.Count < changes.Records.Count + changes.RuleFiles.Count;
         _work.Notice = left ? "Saved the chosen changes; the rest stay unsaved on this computer." : "Saved and shared.";
+    }
+
+    /// <summary>
+    /// Queues the wiki pages of the projects just saved, for the next reload. A page is built from
+    /// the files on this computer, so a project that still has unsaved records (one left unticked)
+    /// waits: its page would otherwise show what nobody chose to save.
+    /// </summary>
+    private async Task QueueWikiPagesAsync(Repository repository, IReadOnlyList<UnsavedFile> saved)
+    {
+        string ProjectOf(UnsavedFile f) => repository.Profile.ItemFolder(f.Path).Split('/').Last();
+        var unsaved = (await repository.Sync.ReadUnsavedAsync().ConfigureAwait(true)).Records
+            .Where(f => repository.Profile.IsItemPath(f.Path)).Select(ProjectOf).ToHashSet(StringComparer.Ordinal);
+        foreach (var project in saved.Where(f => f.IsRecord && repository.Profile.IsItemPath(f.Path)).Select(ProjectOf).Distinct())
+        {
+            if (unsaved.Contains(project))
+            {
+                _log.LogInformation("Not updating {Project}'s wiki page: it still has unsaved changes.", project);
+                continue;
+            }
+
+            _wikiAfterReload.Add(project);
+        }
     }
 
     // -- helpers -----------------------------------------------------------------------------

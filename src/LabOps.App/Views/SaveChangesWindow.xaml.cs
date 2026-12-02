@@ -14,6 +14,8 @@ public partial class SaveChangesWindow : Window
     private readonly Func<UnsavedFile, Task<string>> _diff;
     private readonly List<Row> _rows;
     private IReadOnlyList<UnsavedFile>? _chosen;
+    // Set once the window has closed, so a change still being read is not shown over nothing.
+    private bool _closed;
 
     private SaveChangesWindow(Window? owner, string repositoryName, UnsavedChanges changes, Func<UnsavedFile, Task<string>> diff)
     {
@@ -28,12 +30,13 @@ public partial class SaveChangesWindow : Window
             + "and a change it refuses is not saved and stays in the files to fix.";
 
         var records = changes.Records.Select(f => new Row(f, f.Item is null ? f.Path : $"{f.Item}: {Within(f)}", isChosen: true)).ToList();
-        var rules = changes.RuleFiles.Select(f => new Row(f, f.Path, isChosen: false)).ToList();
+        var rules = changes.RuleFiles.Select(f => new Row(f, Named(f), isChosen: false)).ToList();
         _rows = [.. records, .. rules];
         Records.ItemsSource = records;
         Rules.ItemsSource = rules;
         RecordsPanel.Visibility = records.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         RulesPanel.Visibility = rules.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Closed += (_, _) => _closed = true;
         if (records.Count == 0)
         {
             RulesPanel.Margin = new Thickness(0);
@@ -48,6 +51,10 @@ public partial class SaveChangesWindow : Window
         var window = new SaveChangesWindow(owner, repositoryName, changes, diff);
         return window.ShowDialog() == true ? window._chosen : null;
     }
+
+    /// <summary>A file by its path, and for a rename the path it came from too.</summary>
+    private static string Named(UnsavedFile file) =>
+        file.OriginalPath is null ? file.Path : $"{file.Path} (from {file.OriginalPath})";
 
     /// <summary>The file's path below its item's folder, which is what tells two files of one project apart.</summary>
     private static string Within(UnsavedFile file)
@@ -75,6 +82,12 @@ public partial class SaveChangesWindow : Window
             text = "The change could not be shown: " + ex.Message;
         }
 
+        // Cancelled or saved while the change was being read: a closed window cannot own another.
+        if (_closed)
+        {
+            return;
+        }
+
         TextWindow.Show(this, $"{row.File.Path} ({row.File.Change})", text);
     }
 
@@ -90,7 +103,7 @@ public partial class SaveChangesWindow : Window
         var rules = chosen.Where(f => !f.IsRecord).ToList();
         if (rules.Count > 0 && MessageBox.Show(this,
                 $"Save {(rules.Count == 1 ? "this rule file" : $"these {rules.Count} rule files")} for everyone?\n\n- "
-                + string.Join("\n- ", rules.Select(f => f.Path))
+                + string.Join("\n- ", rules.Select(Named))
                 + "\n\nThey change how the repository works for everyone who uses it.",
                 AppInfo.ProductName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
         {

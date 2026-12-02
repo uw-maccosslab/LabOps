@@ -63,7 +63,10 @@ public sealed partial record UnsavedChanges(IReadOnlyList<UnsavedFile> Records, 
                 original = i + 1 < fields.Length ? fields[++i] : null;
             }
 
-            var file = new UnsavedFile(path, Describe(code), ItemOf(profile, path), IsRecordPath(profile, path), original);
+            // A rename is a record only when both ends are: moving CLAUDE.md into a project removes
+            // a rule file, and must be chosen like one.
+            var isRecord = IsRecordPath(profile, path) && (original is null || IsRecordPath(profile, original));
+            var file = new UnsavedFile(path, Describe(code), isRecord ? ItemOf(profile, path) : null, isRecord, original);
             (file.IsRecord ? records : rules).Add(file);
         }
 
