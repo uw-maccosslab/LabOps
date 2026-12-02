@@ -236,7 +236,7 @@ public sealed partial class SyncService
         }
         catch (CommitRefusedException refused)
         {
-            const string text = "Not saved: the check found information that must not be shared.";
+            const string text = "Not saved: the check found problems in the files.";
             Publish((await ReadStatusAsync(cancellationToken).ConfigureAwait(false)) with { State = SyncState.Error, Message = text });
             return new SaveResult(false, false, Error: text, Refused: refused.Problems);
         }
@@ -290,7 +290,7 @@ public sealed partial class SyncService
         }
         catch (CommitRefusedException refused)
         {
-            const string text = "Not saved: the check found information that must not be shared.";
+            const string text = "Not saved: the check found problems in the files.";
             Publish((await ReadStatusAsync(cancellationToken).ConfigureAwait(false)) with { State = SyncState.Error, Message = text });
             return new SaveResult(false, false, Error: text, Refused: refused.Problems);
         }
@@ -370,13 +370,23 @@ public sealed partial class SyncService
     /// Saves changes made outside the app (by a Claude session in a terminal, or <c>labops</c> run by
     /// hand): commits exactly <paramref name="files"/>, after the same pre-commit check as any save,
     /// and syncs. Nothing else is committed, even when it is already staged; a refused change is
-    /// unstaged and left in the files.
+    /// unstaged and left in the files. While a rebase is in progress (one started by hand in a
+    /// terminal, most likely by the same session that made the changes) nothing is committed: the
+    /// commit would land inside that rebase.
     /// </summary>
     public Task<SaveResult> SaveChangesAsync(IReadOnlyList<UnsavedFile> files, CancellationToken cancellationToken = default) =>
-        files.Count == 0
-            ? SyncAsync(cancellationToken)
-            : SaveAsync([.. files.SelectMany(f => f.Paths).Distinct(StringComparer.Ordinal)], UnsavedChanges.CommitMessage(files),
-                cancellationToken);
+        RebaseInProgress ? Task.FromResult(new SaveResult(false, false, Error: RebaseByHandMessage))
+        : files.Count == 0 ? SyncAsync(cancellationToken)
+        : SaveAsync([.. files.SelectMany(f => f.Paths).Distinct(StringComparer.Ordinal)], UnsavedChanges.CommitMessage(files),
+            cancellationToken);
+
+    /// <summary>True while a rebase is stopped partway in this copy, whoever started it.</summary>
+    public bool RebaseInProgress => _git.RebaseInProgress();
+
+    /// <summary>What to tell the person while a rebase started outside LabOps is in progress.</summary>
+    public const string RebaseByHandMessage =
+        "A rebase started outside LabOps is in progress in this copy. Finish it there (or run git rebase --abort); "
+        + "LabOps leaves it alone and syncs once it is done.";
 
     /// <summary>Brings in other people's work and shares any local commits.</summary>
     public async Task<SaveResult> SyncAsync(CancellationToken cancellationToken = default)
@@ -529,9 +539,7 @@ public sealed partial class SyncService
             if (!File.Exists(await RebaseMarkerAsync(ct).ConfigureAwait(false)))
             {
                 // Someone is rebasing by hand (in a terminal, or a Claude session there): theirs to finish.
-                return Stopped(await ReadStatusAsync(ct).ConfigureAwait(false),
-                    "A rebase started outside LabOps is in progress in this copy. Finish it there (or run git rebase --abort); "
-                    + "LabOps leaves it alone and syncs once it is done.");
+                return Stopped(await ReadStatusAsync(ct).ConfigureAwait(false), RebaseByHandMessage);
             }
 
             // One an earlier sync started and could neither finish nor abort: put the copy back first.

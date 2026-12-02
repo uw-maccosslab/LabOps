@@ -41,6 +41,10 @@ the GitHub Release description and fails if it is missing.
   staging area, so a file someone had staged in a terminal (`git add CLAUDE.md`, say) was shared
   with the next step marked done, unseen. A save then committed only what it was asked to; anything
   else staged was unstaged and stayed changed on the computer.
+- **A refused save no longer spoke of identifying information.** When the projects' check refused
+  a save (a record that did not parse, a file from `inbox/`, a link, a file over 25 MB), the message
+  still said it had found information that must not be shared, left from the retired identifier
+  check. It then said the check found problems in the files, and listed them.
 
 ## Performance
 

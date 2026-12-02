@@ -142,6 +142,25 @@ public sealed class OutsideChangesTests : IDisposable
     }
 
     [Fact]
+    public async Task Nothing_is_saved_inside_a_rebase_started_by_hand()
+    {
+        var alice = EditedOutsideTheApp();
+        var sync = _git.ProjectsSyncFor(alice, new MarkerCheck(alice));
+        var changes = await sync.ReadUnsavedAsync();
+        var head = GitFixture.Git(alice, "rev-parse", "HEAD");
+        // What git leaves while a rebase someone started in a terminal is stopped partway.
+        Directory.CreateDirectory(Path.Combine(alice, ".git", "rebase-merge"));
+
+        var result = await sync.SaveChangesAsync(changes.Records);
+
+        sync.RebaseInProgress.ShouldBeTrue();
+        result.Committed.ShouldBeFalse();
+        result.Error.ShouldBe(SyncService.RebaseByHandMessage);
+        GitFixture.Git(alice, "rev-parse", "HEAD").ShouldBe(head);
+        GitFixture.Git(alice, "diff", "--cached", "--name-only").ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Nothing_chosen_commits_nothing()
     {
         var alice = EditedOutsideTheApp();
