@@ -67,6 +67,13 @@ sequenceDiagram
   hook skips only that exact tree and checks anything else, including every commit made outside
   the app. A refusal leaves the files changed but uncommitted.
 - **After a Claude turn,** the app saves and waits for GitHub before saying "Saved and shared".
+- **Changes made outside the app** (a Claude session in a terminal, `labops projects ...` run by
+  hand) are never committed by a sync. The status bar's **Review and save unsaved changes...**
+  lists them file by file, each with **Show change**: records under `projects/` are ticked,
+  rule files (`CLAUDE.md`, skills, templates, `.githooks/`, `.github/`, `.gitignore`, the README)
+  are listed apart and never ticked for you. **Check and save** commits exactly the files chosen,
+  after the same `check --staged`, as `"<items>: changes made outside LabOps"`. Every commit the
+  app makes holds only what it was asked to save: anything else already staged is unstaged first.
 - **The Quotes area is the same,** without the pre-commit check: for example Send runs
   `quote.py send`, then saves `"<number>: sent"`.
 - **Timings are in the log** (`%LOCALAPPDATA%\LabOps\logs`): each engine command, each commit

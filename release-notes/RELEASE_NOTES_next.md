@@ -22,8 +22,25 @@ the GitHub Release description and fails if it is missing.
   `inbox/` on one computer. Spreadsheets, PDFs and documents could be committed anywhere in
   LabOps-Projects. Choosing a file whose name was already there asked before replacing it, and the
   earlier one stayed in the project's history.
+- **Changes made outside LabOps could be reviewed and saved in the app.** A Claude session in a
+  terminal, or `labops projects ...` run by hand, edited the projects' files but committed nothing,
+  and **Sync now** only shared what was already saved, so the status bar could say "Projects: 9
+  unsaved change(s)" with no way to save them short of git. The status bar gained **Review and
+  save unsaved changes...**, which listed every unsaved file with what happened to it and a
+  **Show change** link for its lines taken out and added. Records under `projects/` (records,
+  `wiki.yaml`, sample tables, layouts) were ticked to start with; rule files (`CLAUDE.md`, skills,
+  templates, the commit hook, GitHub workflows, `.gitignore`, the README) were listed apart, never
+  ticked for you, and saved only after a second confirmation. **Check and save** ran the same check
+  as any save, committed exactly the files chosen with a message naming them (for example
+  `UTD-TG-Dura, 2026-12-GH-ASO-DIA: changes made outside LabOps`), shared them, and updated those
+  projects' wiki pages. A change the check refused was reported, unstaged and left in the files.
 
 ## Bug Fixes
+
+- **A save no longer took along files staged outside LabOps.** Every save committed git's whole
+  staging area, so a file someone had staged in a terminal (`git add CLAUDE.md`, say) was shared
+  with the next step marked done, unseen. A save then committed only what it was asked to; anything
+  else staged was unstaged and stayed changed on the computer.
 
 ## Performance
 

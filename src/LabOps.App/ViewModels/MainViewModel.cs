@@ -193,6 +193,12 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty] public partial bool SyncProblem { get; set; }
 
+    /// <summary>
+    /// The status bar's link to save what was changed in the projects outside the app (a Claude
+    /// session in a terminal, labops run by hand); null while nothing is unsaved.
+    /// </summary>
+    [ObservableProperty] public partial string? UnsavedText { get; set; }
+
     [ObservableProperty] public partial string? CheckText { get; set; }
 
     [ObservableProperty] public partial bool CheckFailed { get; set; }
@@ -220,7 +226,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(NewQuoteCommand), nameof(AskClaudeCommand), nameof(SendCommand),
         nameof(MarkAcceptedCommand), nameof(MarkInvoicedCommand), nameof(MarkDeclinedCommand), nameof(ReviseCommand),
-        nameof(DraftPdfCommand), nameof(SyncNowCommand), nameof(StatementOfWorkCommand))]
+        nameof(DraftPdfCommand), nameof(SyncNowCommand), nameof(StatementOfWorkCommand), nameof(SaveUnsavedCommand))]
     public partial bool IsWorking { get; set; }
 
     [ObservableProperty] public partial string? WorkingText { get; set; }
@@ -916,6 +922,25 @@ public sealed partial class MainViewModel : ObservableObject
 
     private bool CanSyncNow() => !IsWorking && OpenRepositories().Any();
 
+    /// <summary>
+    /// Lists what was changed in the projects outside the app and saves what the person chooses.
+    /// Sync now never commits: it shares saved work, and a change nobody chose stays unsaved.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanSaveUnsaved))]
+    private async Task SaveUnsavedAsync()
+    {
+        // Claude's turn in the app saves its own changes when it ends; until then they are half done.
+        if (Chat.IsBusy)
+        {
+            MessageBox.Show("Wait until Claude finishes in the chat; what it changes there is saved when it does.", AppInfo.ProductName);
+            return;
+        }
+
+        await Projects.SaveOutsideChangesAsync().ConfigureAwait(true);
+    }
+
+    private bool CanSaveUnsaved() => !IsWorking;
+
     [RelayCommand]
     private async Task OpenSetupAsync()
     {
@@ -1116,7 +1141,18 @@ public sealed partial class MainViewModel : ObservableObject
         SyncProblem = _syncStatus.Values.Any(s => s.State is SyncState.Conflict or SyncState.Error or SyncState.Offline);
 
         SyncText = SyncSummary(_syncStatus);
+        UnsavedText = UnsavedLink(_syncStatus);
     }
+
+    /// <summary>
+    /// The status bar's link to save the projects' unsaved changes, while there are some and no save
+    /// or sync is running (then the files are the app's own, about to be committed).
+    /// </summary>
+    internal static string? UnsavedLink(IReadOnlyDictionary<RepositoryKind, SyncStatus> statuses) =>
+        statuses.TryGetValue(RepositoryKind.Projects, out var projects)
+        && projects.Changes.Count > 0 && projects.State is not (SyncState.Syncing or SyncState.Conflict)
+            ? "Review and save unsaved changes..."
+            : null;
 
     /// <summary>The areas in the order the toolbar shows them, which the status bar follows.</summary>
     internal static readonly RepositoryKind[] AreaOrder = [RepositoryKind.Projects, RepositoryKind.Protocols, RepositoryKind.Quotes];

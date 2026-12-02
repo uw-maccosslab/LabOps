@@ -79,6 +79,10 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
+                    <Button Style="{StaticResource LinkButton}" Content="{Binding UnsavedText}" Command="{Binding SaveUnsavedCommand}"
+                            Margin="12,0,0,0" VerticalAlignment="Center"
+                            ToolTip="See which files were changed outside LabOps (by a Claude session in a terminal, or labops run by hand), and save them"
+                            Visibility="{Binding UnsavedText, Converter={StaticResource NullToVisibility}}" />
                     <TextBlock Text="{Binding WorkingText}" Margin="24,0,0,0" FontStyle="Italic" Foreground="{StaticResource MutedBrush}" />
                     <TextBlock Text="{Binding Notice}" Margin="24,0,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
                                ToolTip="{Binding Notice}" />
