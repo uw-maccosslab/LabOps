@@ -164,8 +164,7 @@ public sealed partial class ProjectsEngine(ProjectRepository repo)
                 var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = true };
                 foreach (var path in Directory.EnumerateFiles(Repository.Projects, "*", options).Order(PathOrder.Instance))
                 {
-                    found.AddRange(Reviews.Apply(Repository, FileChecks.CheckFile(Repository.Rel(path), File.ReadAllBytes(path), parseErrors: false))
-                        .Select(f => (f.Level, f.Text())));
+                    found.AddRange(FileChecks.CheckFile(Repository.Rel(path), File.ReadAllBytes(path), parseErrors: false).Select(m => ("ERROR", m)));
                 }
             }
         }
@@ -178,7 +177,10 @@ public sealed partial class ProjectsEngine(ProjectRepository repo)
     private static IEnumerable<(string, string)> Issues(JsonObject d, string name) =>
         d["issues"]!.AsArray().OfType<JsonObject>().Select(i => (Str(i["level"]), $"{name}: {Str(i["message"])}"));
 
-    /// <summary>scan &lt;file&gt;: look for identifiers in a sheet. `shownAs` is the path as typed.</summary>
+    /// <summary>
+    /// scan &lt;file&gt;: the sheets in a collaborator's file, with their rows and columns, so the
+    /// reader knows what is there before reading it. `shownAs` is the path as typed.
+    /// </summary>
     public CommandResult Scan(string path, string? shownAs = null)
     {
         if (!File.Exists(path) && !Directory.Exists(path))
@@ -187,26 +189,12 @@ public sealed partial class ProjectsEngine(ProjectRepository repo)
         }
 
         var sheets = Sheets.Read(path);
-        var findings = new List<Deidentification.Finding>();
-        var summary = new JsonArray();
-        var name = Path.GetFileName(path);
-        foreach (var (sheet, headers, rows) in sheets)
+        var summary = new JsonArray([.. sheets.Select(s => (JsonNode?)new JsonObject
         {
-            findings.AddRange(Deidentification.SheetFindings(headers, rows, sheets.Count > 1 ? $"{name}:{sheet}" : name, toRead: true));
-            summary.Add((JsonNode)new JsonObject
-            {
-                ["sheet"] = sheet, ["rows"] = rows.Count, ["columns"] = new JsonArray([.. headers.Select(h => (JsonNode?)h)]),
-            });
-        }
-
-        var errors = findings.Count(f => f.Level == "ERROR");
+            ["sheet"] = s.Name, ["rows"] = s.Rows.Count, ["columns"] = new JsonArray([.. s.Headers.Select(h => (JsonNode?)h)]),
+        })]);
         var lines = sheets.Select(s => $"{s.Name}: {s.Rows.Count} rows; columns: {string.Join(", ", s.Headers.Select(c => c.Length > 0 ? c : "(blank)"))}").ToList();
-        lines.AddRange(findings.Select(f => $"{f.Level}: {f.Text()}"));
-        lines.Add($"scan: {errors} error(s), {findings.Count - errors} warning(s)");
-        return new CommandResult(new JsonObject
-        {
-            ["ok"] = true, ["sheets"] = summary, ["findings"] = new JsonArray([.. findings.Select(f => (JsonNode?)f.Json())]), ["errors"] = errors,
-        }, lines);
+        return new CommandResult(new JsonObject { ["ok"] = true, ["sheets"] = summary }, lines);
     }
 
     /// <summary>sheet &lt;file&gt; [--sheet NAME] [--rows N]: a sheet as CSV, for Claude (rows 0 is every row).</summary>

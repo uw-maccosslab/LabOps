@@ -57,8 +57,6 @@ public static class ProjectsCommandLine
             (e, a) => e.Unlink(a.Get("item")!, a.Get("what")!, a.Get("value"), a.Get("step"), a.Flag("all"))),
         new("acquisition", [new("item")], [new("--from", Required: true), new("--by")],
             (e, a) => e.Acquisition(a.Get("item")!, a.Get("from")!, a.Get("by"))),
-        new("review", [new("item"), new("file"), new("column", '*')], [new("--by", Required: true)],
-            (e, a) => e.Review(a.Get("item")!, a.Get("file")!, a.All("column"), a.Get("by")!)),
         new("wiki", [new("project")], [new("--documents"), new("--out"), new("--date")],
             (e, a) => e.Wiki(a.Get("project")!, a.Get("documents"), a.Get("out"),
                 a.Get("date") is { } d ? ProjectsEngine.ParseDate(d) : null)),

@@ -92,7 +92,7 @@ internal static class DashboardSample
             ],
             [new Person("maccoss", "Michael MacCoss", "PI"), new Person("jdoe", "Jordan Doe", "graduate student"),
              new Person("asmith", "Alex Smith", "research scientist"), new Person("kchen", "Kai Chen", "staff scientist")],
-            [new ProjectIssue("ERROR", "projects/Lakeside-Park/LKS-Trout-CSF/metadata/samples.csv [Owner]: looks like a name")],
+            [new ProjectIssue("ERROR", "projects/Lakeside-Park/LKS-Trout-CSF/wiki.yaml: is not valid YAML")],
             ClosedHidden: 0,
             Instruments: ["Orbitrap Astral", "Stellar", "Q-Orbitrap"]);
     }

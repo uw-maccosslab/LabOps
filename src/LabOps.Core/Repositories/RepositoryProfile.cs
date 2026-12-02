@@ -11,7 +11,7 @@ public enum RepositoryKind
 /// <summary>
 /// Everything that differs between the repositories the app works on: where each lives on
 /// GitHub, its engine, how its folders are laid out, which files are generated, and whether
-/// commits must pass the engine's identifier check first.
+/// commits must pass the engine's pre-commit check first.
 /// </summary>
 /// <remarks>
 /// Lab members work in the projects and protocols repositories; only people who prepare quotes
@@ -101,8 +101,8 @@ public sealed class RepositoryProfile
     public IReadOnlyList<string> GeneratedFileNames { get; }
 
     /// <summary>
-    /// True when every commit must first pass <c>check --staged</c>, which keeps identifying
-    /// sample information out of git history (the projects repository) and published protocol
+    /// True when every commit must first pass <c>check --staged</c>, which keeps the records
+    /// readable and large or working files out (the projects repository) and published protocol
     /// versions unchanged (the protocols repository).
     /// </summary>
     public bool ChecksCommits { get; }

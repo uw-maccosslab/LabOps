@@ -321,7 +321,7 @@ public sealed class ProjectEngine : IPreCommitCheck
     public static bool CanScan(string path) =>
         new[] { ".xlsx", ".xlsm", ".csv" }.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Looks for identifiers in a collaborator's file. Reports columns and problems, never values.</summary>
+    /// <summary>The sheets in a collaborator's file, with their rows and columns.</summary>
     public async Task<ScanResult> ScanAsync(string file, CancellationToken cancellationToken = default)
     {
         using var doc = await RunAsync(["scan", file], cancellationToken).ConfigureAwait(false);
@@ -353,7 +353,7 @@ public sealed class ProjectEngine : IPreCommitCheck
         using var doc = await RunAsync(args, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The identifier check on what is staged: the repository's pre-commit check.</summary>
+    /// <summary>The repository's pre-commit check on what is staged.</summary>
     public async Task<IReadOnlyList<CommitProblem>> CheckStagedAsync(CancellationToken cancellationToken)
     {
         // A refused commit answers ok: false with the problems, so a not-ok answer with them is expected.

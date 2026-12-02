@@ -27,7 +27,7 @@ namespace LabOps.App.ViewModels;
 /// </summary>
 /// <remarks>
 /// As in the Quotes area, every change ends with a save and sync. In this repository each save
-/// first passes the identifier check (project.py check --staged); a refused save commits nothing.
+/// first passes the repository's pre-commit check (check --staged); a refused save commits nothing.
 /// </remarks>
 public sealed partial class ProjectsViewModel : ObservableObject
 {
@@ -471,7 +471,7 @@ public sealed partial class ProjectsViewModel : ObservableObject
         }
 
         section.Place(new StepTool("Organize with Claude",
-            "Choose the collaborator's sample sheet. It is checked for identifying information first; then Claude turns it into the sample table.",
+            "Choose the collaborator's sample sheet. It is kept in the project's metadata/received/ for the lab; then Claude turns it into the sample table.",
             OrganizeMetadataCommand, section), StepHomes.Metadata);
         section.Place(new StepTool("View samples",
             "The organized sample table in a grid you can sort and search, and the files it was made from. Needs the organized sample table.",
@@ -1198,8 +1198,9 @@ public sealed partial class ProjectsViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Copies the collaborator's sheet into the project's inbox (never committed), scans it,
-    /// and only when the scan finds nothing identifying hands it to Claude.
+    /// Files the collaborator's original in the project's metadata/received/, commits it as
+    /// received (everyone with access to the projects may see every sample detail), and hands it
+    /// to Claude with the sheets it holds.
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanEditSelected))]
     private async Task OrganizeMetadataAsync(TimelineSection? section)
@@ -1215,58 +1216,60 @@ public sealed partial class ProjectsViewModel : ObservableObject
             return;
         }
 
-        var inbox = Path.Combine(Repository!.Path, "inbox", p.Project);
-        var target = Path.Combine(inbox, Path.GetFileName(dialog.FileName));
-        ScanResult? scan = null;
-        await _work.RunAsync("Checking the file for identifying information...", async () =>
-        {
-            Directory.CreateDirectory(inbox);
-            if (!string.Equals(Path.GetFullPath(dialog.FileName), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
-            {
-                File.Copy(dialog.FileName, target, overwrite: true);
-            }
-
-            scan = await _engine.ScanAsync(target).ConfigureAwait(true);
-        }).ConfigureAwait(true);
-        if (scan is null)
+        var name = Path.GetFileName(dialog.FileName);
+        var relative = ReceivedFile(p, name);
+        var target = Path.Combine(Repository!.Path, relative);
+        var source = Path.GetFullPath(dialog.FileName);
+        var same = string.Equals(source, Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase);
+        if (!same && File.Exists(target) && MessageBox.Show(
+                $"{p.Project} already has a file called {name} in metadata/received/. Replace it with the one you chose? "
+                + "(The earlier one stays in the project's history.)",
+                AppInfo.ProductName, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
         {
             return;
         }
 
-        var sheets = IdentifierCheck.Sheets(scan);
-        if (scan.Errors > 0)
-        {
-            if (MessageBox.Show(
-                    $"The check found information in {Path.GetFileName(target)} that could identify people:\n\n{IdentifierCheck.Errors(scan)}\n\n"
-                    + $"Claude will not read the file until this is fixed. {IdentifierCheck.Fix}, save, and choose Organize "
-                    + "with Claude again. If a finding is wrong, for example a column called "
-                    + "Owner that holds a lab name, rename the column.\n\n"
-                    + "Open the copy in the project's inbox folder now? (That folder is never shared.)",
-                    AppInfo.ProductName, MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
-            {
-                Shell.Open(target);
-            }
-
-            return;
-        }
-
-        var warnings = IdentifierCheck.Warnings(scan);
-        var relative = $"inbox/{p.Project}/{Path.GetFileName(target)}";
-        var prompt = OrganizeMetadataPrompt(p, relative, sheets, warnings, section);
-
+        // Pull before copying: the copy is about to be committed, and the pull should not meet it
+        // half-made.
         await PullFirstAsync().ConfigureAwait(true);
+        ScanResult? scan = null;
+        var copied = false;
+        await _work.RunAsync($"Reading {name}...", async () =>
+        {
+            if (ProjectEngine.CanScan(source))
+            {
+                scan = await _engine.ScanAsync(source).ConfigureAwait(true);
+            }
+
+            if (!same)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(source, target, overwrite: true);
+            }
+
+            copied = true;
+        }).ConfigureAwait(true);
+        if (!copied)
+        {
+            return;
+        }
+
+        await SaveAsync([relative], $"{p.Project}: received {name}").ConfigureAwait(true);
+        var prompt = OrganizeMetadataPrompt(p, relative, scan?.Summary, section);
         await Chat.StartAsync(Repository!, $"Organize metadata: {p.Project}", p.Project, prompt, isNew: false).ConfigureAwait(true);
     }
+
+    /// <summary>Where a collaborator's original is kept: the project's metadata/received/, from the repository's root.</summary>
+    internal static string ReceivedFile(ProjectSummary p, string name) => $"{p.Folder}/metadata/received/{name}";
 
     /// <summary>
     /// What Organize with Claude asks. From an experiment's own metadata step (unblinded
     /// metadata), Claude is told to mark that step rather than the project's.
     /// </summary>
-    internal static string OrganizeMetadataPrompt(
-        ProjectSummary p, string file, string sheets, IReadOnlyList<string> warnings, TimelineSection? section) =>
+    internal static string OrganizeMetadataPrompt(ProjectSummary p, string file, string? sheets, TimelineSection? section) =>
         $"Use the organize-metadata skill for project {p.Project} ({p.Folder}). "
-        + $"The collaborator's file is {file}. The app has scanned it ({sheets}) and found no errors"
-        + (warnings.Count == 0 ? "." : $", and these warnings to check as you read: {string.Join("; ", warnings)}.")
+        + $"The collaborator's file is {file}, committed as received"
+        + (sheets is null ? "." : $"; it holds {sheets}.")
         + (section is { IsExperiment: true } && section.Home(StepHomes.Metadata) is { } step
             ? $" It is for the step \"{step.Label}\" of experiment {section.Item}: when the sample table is updated, "
               + $"record progress on that step (stage {section.Item} {step.Stage}), not on the project's metadata step."
@@ -1435,7 +1438,7 @@ public sealed partial class ProjectsViewModel : ObservableObject
     // -- Claude ------------------------------------------------------------------------------
 
     /// <summary>
-    /// Saves what Claude changed under projects/ when it finishes a turn. The identifier check
+    /// Saves what Claude changed under projects/ when it finishes a turn. The pre-commit check
     /// runs first; when it refuses, nothing is saved and Claude is asked to fix it.
     /// </summary>
     public async Task OnClaudeTurnCompletedAsync(ChatTurnResult turn)
@@ -1471,11 +1474,10 @@ public sealed partial class ProjectsViewModel : ObservableObject
             if (result is { Refused: { Count: > 0 } refused })
             {
                 Chat.Items.Add(new NoticeItem(
-                    "Not saved. The check found information that must not go into the shared repository:\n- " + string.Join("\n- ", refused),
+                    "Not saved. The check found problems in the files Claude changed:\n- " + string.Join("\n- ", refused),
                     isError: true));
-                Chat.Suggest("The app could not save your changes because its identifier check found: "
-                    + string.Join("; ", refused) + ". Remove that information from the files you changed, keeping only what is "
-                    + "needed and deidentified, then tell me what you changed.");
+                Chat.Suggest("The app could not save your changes because its check found: "
+                    + string.Join("; ", refused) + ". Fix those files, then tell me what you changed.");
             }
             else if (result is { Succeeded: true })
             {

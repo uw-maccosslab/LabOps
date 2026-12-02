@@ -100,7 +100,7 @@ public static class ToolDescriptions
             {
                 "list" => "Looking through the projects",
                 "check" => "Checking the projects",
-                "scan" => "Checking the file for identifying information",
+                "scan" => "Looking at the file's sheets",
                 "sheet" => "Reading the sheet",
                 "new-lab" or "new-project" or "new-experiment" => "Creating the record",
                 "stage" or "assign" or "add-step" or "remove-step" => "Updating the steps",

@@ -42,10 +42,13 @@ text alike.
   root folder and item depth, generated files, whether commits are checked);
   `RepositoryFactory` gives each open clone its own `GitClient` and `SyncService`. Never share a
   git client between repositories. `Workspace` holds the open ones; any may be missing.
-- **Nothing identifying reaches LabOps-Projects' history.** Its `SyncService` runs the
-  `IPreCommitCheck` (the engine's `check --staged`) before every commit and refuses on an error;
-  clones also get `core.hooksPath=.githooks`. Originals stay in its git-ignored `inbox/`, and the
-  app scans a collaborator's file before Claude may read it.
+- **Sample details are open to everyone with the repositories.** LabOps does not look for
+  identifying information anywhere (Mike's decision of 2026-12-01: human work is IRB-approved, and
+  whoever can open LabOps-Projects may see every sample detail). A collaborator's original is
+  committed under the project's `metadata/received/`. LabOps-Projects' `SyncService` still runs the
+  `IPreCommitCheck` (the engine's `check --staged`) before every commit, for what keeps the
+  repository usable: records and `wiki.yaml` that parse, nothing from `inbox/` (working files), no
+  link, no file over 25 MB. Clones also get `core.hooksPath=.githooks`.
 - **A published protocol version never changes.** LabOps-Protocols' `SyncService` runs
   `protocol.py check --staged` before every commit, which refuses a change to a published
   version's text, its record or a figure it shows; `protocol.py publish` is the only way a version
@@ -79,7 +82,7 @@ src/LabOps.Core/     all logic, no UI types                     net10.0
 src/LabOps.Engines/  the lab's rules, no UI and no ASP.NET      net10.0 (AOT-compatible)
   Python/                    Python's str, repr, ==, truth, float repr, json.dumps and json.loads
   Yaml/                      PyYAML 1.1 reading (YamlLoader) and yaml.dump's quoting (YamlEmitter); line edits
-  Projects/                  the port of project.py: validation, identifiers, sheets, summaries, wiki page, commands
+  Projects/                  the port of project.py: validation, sheets, summaries, wiki page, commands
   CommandLine/               argparse-compatible command lines (ProjectsCommandLine), for the tool and the app
 src/LabOps.Cli/      the labops tool, published Native AOT        net10.0
 src/LabOps.App/      WPF shell (MVVM with CommunityToolkit.Mvvm) net10.0-windows
@@ -102,21 +105,22 @@ dotnet test --project src/LabOps.Tests/LabOps.Tests.csproj
 - **The projects engine is tested against the Python one it replaced.**
   - `Fixtures/engine-golden/*.json` hold what `project.py` did: about 10,000 YAML scalars as
     `yaml.dump` wrote them, YAML and JSON as PyYAML and `json.loads` read them (problems worded as
-    libyaml words them), the line edits, and the identifier rules on every header in
-    LabOps-Projects' tests. `tools/engine-golden/make_golden.py` records them; run it again only to
-    add cases.
+    libyaml words them), and the line edits. `tools/engine-golden/make_golden.py` records them;
+    run it again only to add cases. (The identifier rules' table went with the rules.)
   - `Engines/ParityTests` and `ParityWriteTests` (opt-in: `LAB_PROJECTS_REPO` and uv) run both
-    engines on the real clone, on a repository of edge cases, on generated workbooks, on staged
-    commits, and through a 90-command write scenario, comparing JSON, text, exit codes and every
-    file byte for byte. A wiki page's HTML is left out: it shows each step's phase color, which
-    `project.py` never did (`Engines/Commands/WikiCommandTests` holds the page).
+    engines on the real clone, on a repository of edge cases, on generated workbooks, and through
+    a 90-command write scenario, comparing JSON, text, exit codes and every file byte for byte. A
+    wiki page's HTML is left out: it shows each step's phase color, which `project.py` never did
+    (`Engines/Commands/WikiCommandTests` holds the page). `check` and `scan` are not compared:
+    `project.py`'s identifier rules are gone, so they differ by design (`StagedCheckTests` and
+    `SheetCommandTests` hold what is left).
   - `Engines/Commands` holds LabOps-Projects' command tests, moved here from its pytest suite when
     `project.py` was removed: `TestRepo` makes a scratch repository from `Fixtures/projects-repo`
     (the templates with made-up examples) and runs `labops projects` in-process
     (`LabopsCommandLine.Run`), as the tool does.
   - Where the C# engine deliberately differs (Python crashed, or a line edit was wrong),
-    `Engines/EngineFixTests` and `YamlEditTests` say so, and the wiki page's phase colors are the
-    one difference by design; anything else that differs is a bug.
+    `Engines/EngineFixTests` and `YamlEditTests` say so; the wiki page's phase colors and the
+    removed identifier rules are the differences by design; anything else that differs is a bug.
 - `Fixtures/project-*.json` were recorded from the real `project.py`; they test the app's reading
   of the engine's JSON, which the C# engine keeps unchanged. `Fixtures/protocol-*.json` were
   recorded from the real `protocol.py` (its `tests/test_contract.py` guards that side).

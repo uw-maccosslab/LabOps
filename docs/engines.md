@@ -108,19 +108,17 @@ flowchart LR
 ```mermaid
 flowchart TB
     lab["projects/ClearwaterZoo-Cole/lab.yaml<br/>a lab: PI, institution, lab contact,<br/>contacts, analysis repository"]
-    project["CWZ-Otter-EV/project.yaml<br/>one set of samples: funding, quotes or grants,<br/>human or not, expected samples, the samples' steps,<br/>links, wiki location, reviewed free-text columns"]
-    meta["metadata/samples.csv<br/>one row per sample, deidentified<br/>metadata/received/: what the collaborator sent"]
+    project["CWZ-Otter-EV/project.yaml<br/>one set of samples: funding, quotes or grants,<br/>human or not, expected samples, the samples' steps,<br/>links, wiki location"]
+    meta["metadata/samples.csv<br/>one row per sample<br/>metadata/received/: what the collaborator sent,<br/>as sent"]
     layout["layout/<br/>the plate layout from Octopus,<br/>with the exact input that made it"]
     wiki["wiki.yaml<br/>the written parts of the wiki page"]
     exp["2026-10-Otter-DIA/experiment.yaml<br/>one measurement: instrument, the measurement<br/>and analysis steps, Panorama folders,<br/>notebooks, protocols followed,<br/>what its raw files said"]
-    inbox["inbox/CWZ-Otter-EV/<br/>originals, ignored by git,<br/>never leave the computer"]
 
     lab --> project
     project --> meta
     project --> layout
     project --> wiki
     project --> exp
-    inbox -.->|"scanned, then organized<br/>into"| meta
 ```
 
 A step is a line under `steps:` with an id, a kind (one of eleven, such as `plate_layout` or
@@ -193,14 +191,12 @@ work is gray, and late work has a red ring.
 flowchart TB
     subgraph commands["Commands (ProjectsEngine)"]
         read["Read<br/>list, check, scan, sheet,<br/>wiki, index"]
-        write["Write<br/>new-lab, new-project, new-experiment,<br/>stage, assign, plan, add-step, remove-step, split,<br/>link, unlink, review, acquisition,<br/>octopus-input, import-layout"]
+        write["Write<br/>new-lab, new-project, new-experiment,<br/>stage, assign, plan, add-step, remove-step, split,<br/>link, unlink, acquisition,<br/>octopus-input, import-layout"]
     end
 
     subgraph rules["Rules"]
         validation["Validation<br/>every field of every record"]
-        deid["Deidentification<br/>headers, emails, phone numbers,<br/>free text"]
         steps["Steps and Phases<br/>kinds, order, plans, late"]
-        reviews["Reviews<br/>free-text columns a person read"]
     end
 
     subgraph files["Reading and writing files"]
@@ -225,25 +221,26 @@ flowchart TB
   quoted exactly as PyYAML would, so a record looks the same whichever engine last touched it.
 - **Edits, not rewrites.** `stage`, `link` and the rest change only the lines they mean to,
   keeping every comment and the order of the fields.
-- **Sheets.** `scan` and `sheet` read CSV and Excel files (`.xlsx`, `.xlsm`, every sheet, hidden
-  ones too), with dates found from the cell's number format, as the Python engine did.
+- **Sheets.** `scan` (each sheet's rows and columns) and `sheet` (a sheet as CSV) read CSV and
+  Excel files (`.xlsx`, `.xlsm`, every sheet, hidden ones too), with dates found from the cell's
+  number format, as the Python engine did.
 
-### Keeping identifiers out
+### What the pre-commit check keeps out
 
-LabOps-Projects holds only deidentified sample information. Git keeps whatever is committed, even
-after a file is deleted, so the rule is enforced before anything is committed:
+LabOps does not check sample information for identifiers. Human work is IRB-approved, and everyone
+who can open LabOps-Projects may see every sample detail (Mike's decision of 2026-12-01, which
+retired the identifier rules ported from `project.py`). A collaborator's original goes into the
+project's `metadata/received/` and is committed as it came. `check --staged` runs before every
+commit for what keeps the repository usable:
 
 ```mermaid
 flowchart TB
-    original["A collaborator's sheet<br/>copied to inbox/, which<br/>git ignores"] --> scan["scan<br/>column names and value patterns,<br/>never the values"]
-    scan -->|"ERROR: names, contact details,<br/>record numbers, dates of birth"| stop(["Not read until those<br/>columns are removed"])
-    scan -->|"nothing identifying"| organize["Claude organizes it<br/>(organize-metadata skill)"]
-    organize --> csv["metadata/samples.csv<br/>metadata/received/*.csv"]
+    original["A collaborator's sheet<br/>copied to metadata/received/"] --> committed1(["Committed as received"])
+    original --> organize["Claude organizes it<br/>(organize-metadata skill)"]
+    organize --> csv["metadata/samples.csv"]
     csv --> check["check --staged<br/>before every commit"]
-    check -->|"ERROR"| refused(["Commit refused"])
-    check -->|"WARN: a free-text column"| read["A person reads it;<br/>review records that,<br/>with a fingerprint"]
-    read --> committed(["Committed; warns again<br/>only if the wording changes"])
-    check -->|"clean"| committed
+    check -->|"ERROR: a record or wiki.yaml that does not parse,<br/>a file from inbox/, a link, a file over 25 MB"| refused(["Commit refused"])
+    check -->|"clean"| committed(["Committed"])
 ```
 
 The app runs `check --staged` before each of its commits and tells the repository's hook which
@@ -253,8 +250,7 @@ every commit made at a terminal.
 ### Its tests
 
 - `Fixtures/engine-golden/*.json`: what `project.py` did, as tables: about 10,000 YAML values as
-  PyYAML wrote them, YAML and JSON as Python read them, the line edits, and the identifier rules on
-  every header in LabOps-Projects' tests.
+  PyYAML wrote them, YAML and JSON as Python read them, and the line edits.
 - `Engines/Commands`: LabOps-Projects' command tests, moved here when `project.py` was removed. Each
   makes a scratch repository and runs `labops projects` in-process.
 - `Engines/ParityTests` (opt-in): both engines on the real repository and on a repository of edge

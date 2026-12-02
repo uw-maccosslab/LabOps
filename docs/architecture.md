@@ -115,7 +115,7 @@ flowchart LR
 | Piece | What it is | Where it runs | How it changes for everyone |
 |---|---|---|---|
 | LabOps | This app: .NET 10, WPF. Public. | Each person's Windows computer | A release (`v26.x.0` tag); installed copies update themselves |
-| LabOps-Projects | Labs, projects, experiments, deidentified sample tables, plate layouts. Open to the lab. | GitHub, plus a clone on each computer | A push to `main`; others get it on their next sync |
+| LabOps-Projects | Labs, projects, experiments, collaborators' sample files and sample tables, plate layouts. Open to the lab. | GitHub, plus a clone on each computer | A push to `main`; others get it on their next sync |
 | LabOps-Protocols | The lab's protocols, every published version, figures and originals. Open to the lab. | GitHub, plus a clone on each computer | A push to `main` |
 | LabOps-Quotes | Quotes, rates, templates. Private to the people who prepare quotes. | GitHub, plus a clone where needed | A push to `main` |
 | `protocol.py`, `quote.py` | The quotes' and protocols' engines: every rule, command and generated file | Inside each clone, run with uv and Python | Pushed with the repository; tagged `engine-v...` for release notes |
@@ -175,7 +175,7 @@ flowchart LR
   repositories: the GitHub name, the engine, the folder that holds the items
   (`projects/<Lab>/<Project>`, `protocols/<id>` or `quotes/<Group>/<year>/<number>`), the files the
   engine generates (`calculation.md`, `quote.md`), and the check every commit must pass
-  (LabOps-Projects' identifier check, LabOps-Protocols' published-version check). Each open clone
+  (LabOps-Projects' record check, LabOps-Protocols' published-version check). Each open clone
   gets its own `GitClient` and `SyncService`; `Workspace` holds the ones that are open.
 - **The quotes' and protocols' engines are separate programs.** `QuoteEngine` and `ProtocolEngine`
   run `uv run --frozen python scripts/<engine>.py --json <command>` in the clone and read the JSON
@@ -214,7 +214,7 @@ flowchart LR
 | Batches | `labops projects split <item> <step> --batches <n>` | `<item>: sample prep in 3 batches` |
 | Add notebook, Add raw data folder, Add results folder, Remove a link | `labops projects link`, `unlink` | `<item>: raw data on Panorama` |
 | Read raw files, Update from raw files | the app reads the raw files on Panorama, then `labops projects acquisition <experiment> --from <file>` | `<experiment>: raw files read (292)` |
-| Organize with Claude | `labops projects scan <file>`, then Claude | `<project>: updated with Claude` |
+| Organize with Claude | the original copied to `metadata/received/`, `labops projects scan <file>`, then Claude | `<project>: received <file>`, then `<project>: updated with Claude` |
 | Wiki page (the first time: where it goes) | `labops projects link <project> wiki <folder> --page <name>` | `<project>: wiki page on Panorama` |
 | Wiki page, Publish; and after every saved change | `labops projects wiki <project> --documents <file>`, then Panorama's `wiki-saveWiki.api` | nothing in git |
 | Write the text with Claude | the update-wiki skill writes `wiki.yaml` | `<project>: updated with Claude` |
@@ -289,9 +289,12 @@ LabOps-Projects has had no engine of its own since October 2026: its rules are i
 ([The three engines](engines.md)), and its workflows build the `labops` tool from LabOps at the tag
 its `min_app_version` names.
 
-LabOps-Projects also has `inbox/`, where collaborators' original files go. Git ignores it, so
-originals never leave the computer. Its `.githooks/pre-commit` runs the identifier check for
-people who use git directly; the app sets `core.hooksPath` to it.
+A collaborator's original file is committed under its project's `metadata/received/`, so everyone
+in the lab has it: LabOps does not check sample information for identifiers (human work is
+IRB-approved, and the repository is the lab's). LabOps-Projects' `inbox/`, which git ignores, holds
+working files such as the Octopus input. Its `.githooks/pre-commit` runs `labops projects check
+--staged` (records that parse, nothing from `inbox/`, no file over 25 MB) for people who use git
+directly; the app sets `core.hooksPath` to it.
 
 LabOps-Protocols has an `inbox/` too, for uploads being formatted, and its pre-commit hook refuses
 any change to a published version: its text (fingerprinted in `protocol.yaml`), its record, or a

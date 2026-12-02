@@ -11,20 +11,5 @@
         "Notes"
       ]
     }
-  ],
-  "findings": [
-    {
-      "level": "ERROR",
-      "file": "manifest.csv",
-      "column": "Patient Name",
-      "message": "looks like a person's name (rename it if it names something else, for example Sample Name); remove the column or replace it with a study code"
-    },
-    {
-      "level": "WARN",
-      "file": "manifest.csv",
-      "column": "Notes",
-      "message": "is free text; check it for names, contact details or other identifiers"
-    }
-  ],
-  "errors": 1
+  ]
 }

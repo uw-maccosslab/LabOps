@@ -1,5 +1,5 @@
 # A project: one body of work with one set of samples, for example MNRF-BioTRACK. The samples'
-# steps (received to prep) are here, with the deidentified sample table in metadata/ and the
+# steps (received to prep) are here, with the sample table in metadata/ and the
 # Octopus plate layout in layout/. Each experiment (a measurement and analysis of the samples,
 # for example DIA on the Orbitrap Astral, then PRM on the Stellar) is a folder beside this file.
 # The folder name is the project's name: a letter first, then letters, digits and hyphens.
@@ -17,8 +17,8 @@ funding:
   quotes: []              # for example MacCoss-2026-NWU-SC
   grant: null             # for example Midwest Neuro Research Foundation
 
-# The samples. human: true for samples from people (recorded; the identifier check is the same
-# for every study, and collection dates and ages are fine).
+# The samples. human: true for samples from people (recorded for the lab; the work is
+# IRB-approved, and sample details are kept as the collaborator sent them).
 human: false
 species: null
 sample_type: null         # for example plasma, CSF, tissue

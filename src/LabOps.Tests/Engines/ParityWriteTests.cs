@@ -7,7 +7,9 @@ namespace LabOps.Tests.Engines;
 /// <summary>
 /// The commands that write, against the Python engine: a scenario of every command and its
 /// refusals, run on three copies of one repository (Python with --json, Python as text, and C#),
-/// comparing the answers and every file after each step. Opt-in, like ParityTests.
+/// comparing the answers and every file after each step. Opt-in, like ParityTests. The steps
+/// that put contact details in a note, label or protocol title are gone: project.py refused them,
+/// and LabOps no longer does (Mike's decision of 2026-12-01).
 /// </summary>
 public sealed class ParityWriteTests
 {
@@ -52,7 +54,6 @@ public sealed class ParityWriteTests
         S(["stage", "Proj-A", "sample_prep", "start", "--date", "2026-W41-2"], e => e.Stage("Proj-A", "sample_prep", "start", "2026-W41-2")),
         S(["stage", "Proj-A", "sample_prep", "start", "--date", "Oct 5"], e => e.Stage("Proj-A", "sample_prep", "start", "Oct 5")),
         S(["stage", "Proj-A", "nope", "start"], e => e.Stage("Proj-A", "nope", "start")),
-        S(["stage", "Proj-A", "samples_received", "done", "--note", "mail x@y.org"], e => e.Stage("Proj-A", "samples_received", "done", note: "mail x@y.org")),
         S(["stage", "2026-10-A-DIA", "data_acquisition", "start", "--date", "2026-10-07"], e => e.Stage("2026-10-A-DIA", "data_acquisition", "start", "2026-10-07")),
         S(["stage", "Full-Project", "sample_prep", "done"], e => e.Stage("Full-Project", "sample_prep", "done")),
         S(["stage", "Merge-Project", "a", "done", "--date", "2026-10-02", "--by", "maccoss"], e => e.Stage("Merge-Project", "a", "done", "2026-10-02", "maccoss")),
@@ -70,7 +71,6 @@ public sealed class ParityWriteTests
         S(["add-step", "Proj-A", "other"], e => e.AddStep("Proj-A", "other")),
         S(["add-step", "Proj-A", "other", "--label", "x", "--id", "Bad Id"], e => e.AddStep("Proj-A", "other", "x", id: "Bad Id")),
         S(["add-step", "Proj-A", "data_analysis", "--after", "a", "--before", "b"], e => e.AddStep("Proj-A", "data_analysis", after: "a", before: "b")),
-        S(["add-step", "Proj-A", "other", "--label", "Call 206-555-0100"], e => e.AddStep("Proj-A", "other", "Call 206-555-0100")),
         S(["remove-step", "Proj-A", "sample_prep_2"], e => e.RemoveStep("Proj-A", "sample_prep_2")),
         S(["remove-step", "Proj-A", "samples_received"], e => e.RemoveStep("Proj-A", "samples_received")),
 
@@ -107,8 +107,6 @@ public sealed class ParityWriteTests
         S(["link", "Proj-A", "protocol", "Bad_ID", "--version", "1"], e => e.Link("Proj-A", "protocol", new LinkOptions("Bad_ID", Version: 1))),
         S(["link", "Proj-A", "protocol", "ok-id", "--version", "0"], e => e.Link("Proj-A", "protocol", new LinkOptions("ok-id", Version: 0))),
         S(["link", "Proj-A", "protocol", "ok-id", "--version", "1", "--step", "nowhere"], e => e.Link("Proj-A", "protocol", new LinkOptions("ok-id", Version: 1, Step: "nowhere"))),
-        S(["link", "Proj-A", "protocol", "ok-id", "--version", "1", "--title", "Mail me at a@b.org"],
-            e => e.Link("Proj-A", "protocol", new LinkOptions("ok-id", Version: 1, Title: "Mail me at a@b.org"))),
         S(["link", "2026-10-A-DIA", "protocol", "dia-method", "--version", "2"], e => e.Link("2026-10-A-DIA", "protocol", new LinkOptions("dia-method", Version: 2))),
         S(["link", "Merge-Project", "protocol", "x-y", "--version", "2"], e => e.Link("Merge-Project", "protocol", new LinkOptions("x-y", Version: 2))),
         S(["link", "Merge-Project", "notebook", "--id", "ELN-5"], e => e.Link("Merge-Project", "notebook", new LinkOptions(null, Id: "ELN-5"))),

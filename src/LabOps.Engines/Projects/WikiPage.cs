@@ -564,7 +564,7 @@ public static partial class WikiPage
         }
         else if (counts is not null)
         {
-            var text = $"{counts.Study} study samples" + (counts.Qc > 0 ? $" and {counts.Qc} QC samples" : "") + " in the deidentified sample table.";
+            var text = $"{counts.Study} study samples" + (counts.Qc > 0 ? $" and {counts.Qc} QC samples" : "") + " in the sample table.";
             output.Add($"<p>{Escape(text)}</p>");
             if (counts.Groups.Count > 1)
             {
@@ -672,12 +672,12 @@ public static partial class WikiPage
                                                  + "its Panorama folders and steps</li>"));
         if (File.Exists(Path.Combine(folder, "metadata", "samples.csv")) || Directory.Exists(Path.Combine(folder, "metadata", "samples.csv")))
         {
-            records.Add("<li><code>metadata/samples.csv</code>: the organized, deidentified sample table</li>");
+            records.Add("<li><code>metadata/samples.csv</code>: the organized sample table</li>");
         }
 
         if (Directory.Exists(Path.Combine(folder, "metadata", "received")))
         {
-            records.Add("<li><code>metadata/received/</code>: the collaborator's files as received, deidentified</li>");
+            records.Add("<li><code>metadata/received/</code>: the collaborator's files as received</li>");
         }
 
         if (Directory.Exists(Path.Combine(folder, "layout")))

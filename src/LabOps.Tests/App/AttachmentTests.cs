@@ -1,4 +1,3 @@
-using LabOps.App.Services;
 using LabOps.App.ViewModels;
 using LabOps.App.Views;
 using LabOps.Core.Infrastructure;
@@ -13,23 +12,6 @@ public sealed class AttachmentTests : IDisposable
     private readonly string _root = Directory.CreateTempSubdirectory("labops-attach-").FullName;
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
-
-    [Fact]
-    public void A_sample_sheet_with_identifiers_never_reaches_claude()
-    {
-        var refused = new ScanResult(
-            [new ScanSheet("Samples", 40, ["Sample_ID", "Last Name"])],
-            [new ScanFinding("ERROR", "samples.csv", "Last Name", "is a name column", 40)], Errors: 1);
-        IdentifierCheck.Note(refused).ShouldBeNull();
-        IdentifierCheck.Errors(refused).ShouldStartWith("- ");
-
-        var clean = new ScanResult(
-            [new ScanSheet("Samples", 40, ["Sample_ID", "Group"])],
-            [new ScanFinding("WARN", "samples.csv", "Group", "is free text", null)], Errors: 0);
-        var note = IdentifierCheck.Note(clean).ShouldNotBeNull();
-        note.ShouldStartWith("scanned by the app: Samples: 40 rows, 2 columns; nothing identifying");
-        note.ShouldContain("warnings to check:");
-    }
 
     [Theory]
     [InlineData("CLAUDE.md", "CLAUDE.md.txt")]

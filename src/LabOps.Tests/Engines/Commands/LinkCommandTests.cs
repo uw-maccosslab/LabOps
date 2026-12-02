@@ -229,9 +229,8 @@ public sealed class LinkCommandTests
         repo.Ok("link", name, "protocol", "spin-trap-digestion", "--version", "4", "--step", "sample_prep", "--no-deviations");
         TestRepo.Raw(project).ShouldContain("\n  - {id: spin-trap-digestion, version: 4, step: sample_prep}\n", Case.Sensitive);
 
-        // The wiki page shows them to the collaborators, so no contact details.
-        Error(repo.Fails("link", name, "protocol", "spin-trap-digestion", "--version", "4", "--step", "sample_prep",
-            "--deviation", "ask pat@example.org")).ShouldContain("a deviation has an email address", Case.Sensitive);
+        // Contact details are fine here too.
+        repo.Ok("link", name, "protocol", "spin-trap-digestion", "--version", "4", "--step", "sample_prep", "--deviation", "ask pat@example.org");
     }
 
     [Fact]

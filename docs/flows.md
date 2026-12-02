@@ -37,7 +37,7 @@ sequenceDiagram
     Engine-->>App: JSON: the project, its steps and any warnings
     App->>Git: add -A projects/UW-MacCoss/MNRF-BioTRACK
     App->>Engine: check --staged (LabOps-Projects only)
-    alt the check finds identifying information
+    alt the check finds a broken record, an inbox/ file or a file over 25 MB
         Engine-->>App: ERROR problems
         App->>Git: unstage, so nothing is committed
         App-->>You: Not saved, and why
@@ -67,7 +67,7 @@ sequenceDiagram
   hook skips only that exact tree and checks anything else, including every commit made outside
   the app. A refusal leaves the files changed but uncommitted.
 - **After a Claude turn,** the app saves and waits for GitHub before saying "Saved and shared".
-- **The Quotes area is the same,** without the identifier check: for example Send runs
+- **The Quotes area is the same,** without the pre-commit check: for example Send runs
   `quote.py send`, then saves `"<number>: sent"`.
 - **Timings are in the log** (`%LOCALAPPDATA%\LabOps\logs`): each engine command, each commit
   and each sync with GitHub, with how long it took.
@@ -148,7 +148,7 @@ sequenceDiagram
   continue it later.
 - **After a turn,** only changes inside `quotes/` or `projects/` are saved. In the Quotes area an
   approver is asked about changes elsewhere (the engine, templates); in the Projects area they are
-  never saved. If the identifier check refuses, the app tells Claude what it found and asks it to
+  never saved. If the pre-commit check refuses, the app tells Claude what it found and asks it to
   fix the files.
 
 ## Organizing a collaborator's sample sheet
@@ -157,23 +157,19 @@ sequenceDiagram
 sequenceDiagram
     actor You
     participant App as LabOps
-    participant Inbox as inbox/MNRF-BioTRACK/<br/>ignored by git
+    participant Received as metadata/received/<br/>in the project
     participant Engine as project engine (labops)
     participant Claude as Claude Code
     participant Octopus as Octopus, in the browser
 
     You->>App: Organize with Claude (on Metadata organized), and choose the file
-    App->>Inbox: copy the original (it never leaves this computer)
-    App->>Engine: scan (column names and patterns only)
-    alt names, contact details, record numbers or dates of birth
-        Engine-->>App: errors
-        App-->>You: Claude will not read it until those columns are removed
-    else nothing identifying
-        App->>Claude: organize-metadata skill, with the file and the scan's warnings
-        Claude->>Engine: sheet (prints the sheet as text)
-        Claude-->>App: metadata/samples.csv written, turn finished
-        App->>App: check --staged, commit, push
-    end
+    App->>Engine: scan (each sheet's rows and columns)
+    App->>Received: copy the original
+    App->>App: commit "MNRF-BioTRACK: received <file>", push
+    App->>Claude: organize-metadata skill, with the file and its sheets
+    Claude->>Engine: sheet (prints the sheet as text)
+    Claude-->>App: metadata/samples.csv written, turn finished
+    App->>App: check --staged, commit, push
     You->>App: Open in Octopus (on Plate layout)
     App->>Engine: octopus-input (writes the CSV to inbox/)
     App->>Octopus: opens it, and you load the file and lay out plates

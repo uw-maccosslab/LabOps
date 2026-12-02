@@ -12,8 +12,8 @@ public sealed record MetadataFile(string Path, string Label)
 }
 
 /// <summary>
-/// A project's sample table in a grid, read only: the organized samples.csv, or a deidentified
-/// file as it was received. Sorting is the grid's; the search keeps rows containing every word.
+/// A project's sample table in a grid, read only: the organized samples.csv, or a CSV file as it
+/// was received. Sorting is the grid's; the search keeps rows containing every word.
 /// </summary>
 public sealed partial class SamplesViewModel : ObservableObject
 {

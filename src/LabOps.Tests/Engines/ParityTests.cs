@@ -21,6 +21,11 @@ public sealed class ParityTests
     /// </summary>
     private static readonly string[] WikiHtml = ["html"];
 
+    // check and scan are no longer compared: the identifier rules project.py ran on every file are
+    // gone (Mike's decision of 2026-12-01), so check differs on any repository with sample data,
+    // and scan reports only the sheets. What check still shares with project.py, the records'
+    // problems and issues, list compares; StagedCheckTests holds the file rules that are left.
+
     [Fact]
     public void The_real_repository_reads_the_same()
     {
@@ -30,7 +35,6 @@ public sealed class ParityTests
         var differences = new List<string>();
         parity.Compare(root, differences, ["list"], e => e.List(), "engine_version");
         parity.Compare(root, differences, ["list", "--active"], e => e.List(activeOnly: true), "engine_version");
-        parity.Compare(root, differences, ["check"], e => e.Check());
         foreach (var project in new ProjectRepository(root).ProjectFiles().Select(f => Path.GetFileName(Path.GetDirectoryName(f))!))
         {
             parity.Compare(root, differences, ["wiki", project, "--date", "2026-10-08"], e => e.Wiki(project, date: new DateOnly(2026, 10, 8)), WikiHtml);
@@ -58,7 +62,6 @@ public sealed class ParityTests
         var differences = new List<string>();
         parity.Compare(root, differences, ["list"], e => e.List(), "engine_version");
         parity.Compare(root, differences, ["list", "--active"], e => e.List(activeOnly: true), "engine_version");
-        parity.Compare(root, differences, ["check"], e => e.Check());
         var documents = Path.Combine(root, "documents.json");
         File.WriteAllText(documents, EdgeCases.Documents);
         foreach (var project in new ProjectRepository(root).ProjectFiles().Select(f => Path.GetFileName(Path.GetDirectoryName(f))!).Distinct())
@@ -71,7 +74,6 @@ public sealed class ParityTests
         foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "inbox"), "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
         {
             var shown = Path.GetRelativePath(root, file).Replace('\\', '/');
-            parity.Compare(root, differences, ["scan", shown], e => e.Scan(file, shown));
             parity.Compare(root, differences, ["sheet", shown], e => e.Sheet(file));
             parity.Compare(root, differences, ["sheet", shown, "--rows", "2"], e => e.Sheet(file, rows: 2));
         }
@@ -93,38 +95,10 @@ public sealed class ParityTests
         foreach (var file in Directory.EnumerateFiles(Path.Combine(dir.Path, "inbox")).Order(StringComparer.Ordinal))
         {
             var shown = "inbox/" + Path.GetFileName(file);
-            parity.Compare(dir.Path, differences, ["scan", shown], e => e.Scan(file, shown));
             parity.Compare(dir.Path, differences, ["sheet", shown], e => e.Sheet(file));
             parity.Compare(dir.Path, differences, ["sheet", shown, "--sheet", "Hidden"], e => e.Sheet(file, "Hidden"));
         }
 
-        ShouldMatch(differences);
-    }
-
-    [Fact]
-    public void The_pre_commit_check_judges_staged_files_the_same()
-    {
-        var parity = Parity.TryCreate();
-        Assert.SkipWhen(parity is null, "LAB_PROJECTS_REPO and uv are needed to compare with the Python engine");
-        using var dir = new TempDirectory();
-        var root = dir.Path;
-        parity!.Seed(root);
-        EdgeCases.Write(root);
-        File.WriteAllText(Path.Combine(root, "notes.pdf"), "not really a PDF");
-        File.WriteAllText(Path.Combine(root, "elsewhere.csv"), "Email,Value\nx@y.org,1\n");
-        File.WriteAllText(Path.Combine(root, "elsewhere.txt"), "ignored");
-        Parity.Git(root, "init", "-q", "-b", "main");
-        Parity.Git(root, "config", "core.autocrlf", "false");
-        Parity.Git(root, "add", "-A");
-        var differences = new List<string>();
-        parity.Compare(root, differences, ["check", "--staged"], e => e.Check(staged: true));
-
-        // A rename and a change on top of a commit.
-        Parity.Git(root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-q", "-m", "seed", "--no-verify");
-        Parity.Git(root, "mv", "projects/TestLab-One/Full-Project/metadata/received/notes.md", "projects/TestLab-One/Full-Project/metadata/received/renamed.md");
-        File.AppendAllText(Path.Combine(root, "projects", "TestLab-One", "Merge-Project", "project.yaml"), "pi_email: someone@example.org\n");
-        Parity.Git(root, "add", "-A");
-        parity.Compare(root, differences, ["check", "--staged"], e => e.Check(staged: true));
         ShouldMatch(differences);
     }
 }

@@ -185,7 +185,7 @@ public sealed partial class WikiCommandTests
 
         output["written"]!.GetValue<bool>().ShouldBeFalse();
         words.ShouldContain("Plan 1 Test experiment", Case.Sensitive);                          // each experiment in turn
-        words.ShouldContain("10 study samples and 2 QC samples in the deidentified sample table.", Case.Sensitive);
+        words.ShouldContain("10 study samples and 2 QC samples in the sample table.", Case.Sensitive);
         words.ShouldContain("Case: 5", Case.Sensitive);
         words.ShouldContain("Control: 5", Case.Sensitive);
     }
@@ -270,16 +270,13 @@ public sealed partial class WikiCommandTests
     }
 
     [Fact]
-    public void Contact_details_never_go_onto_the_shared_page()
+    public void Contact_details_may_go_onto_the_shared_page()
     {
         using var repo = TestRepo.Create();
         var project = repo.NewProject();
         File.WriteAllText(Path.Combine(project, "wiki.yaml"), "summary: Ask pat@example.org or call 206-555-0100.\n", Utf8);
         repo.Git("add", "-A");
-        var found = repo.Problems("--staged").Where(p => p.Level == "ERROR").Select(p => p.Message).ToList();
-
-        found.ShouldContain(m => m.Contains("wiki.yaml", StringComparison.Ordinal) && m.Contains("summary", StringComparison.Ordinal)
-            && m.Contains("email address or phone number", StringComparison.Ordinal));
+        repo.Problems("--staged").Where(p => p.Level == "ERROR").ShouldBeEmpty();
     }
 
     [Fact]

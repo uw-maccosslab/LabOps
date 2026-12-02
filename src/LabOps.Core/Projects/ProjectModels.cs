@@ -455,22 +455,14 @@ public sealed record ProjectList(
     public IReadOnlyList<string> Instruments { get; init; } = Instruments ?? [];
 }
 
-/// <summary>One sheet the scan read: its name, row count and column headers (never its values).</summary>
+/// <summary>One sheet the scan read: its name, row count and column headers.</summary>
 public sealed record ScanSheet(string Sheet, int Rows, IReadOnlyList<string> Columns);
 
-/// <summary>Something the scan found that may identify a person.</summary>
-public sealed record ScanFinding(string Level, string File, string? Column, string Message, int? Count)
+/// <summary>What <c>labops projects scan</c> reports about a collaborator's file: its sheets.</summary>
+public sealed record ScanResult(IReadOnlyList<ScanSheet> Sheets)
 {
-    public bool IsError => string.Equals(Level, "ERROR", StringComparison.OrdinalIgnoreCase);
-
-    public override string ToString() =>
-        $"{Level}: {(Column is null ? "" : Column + ": ")}{Message}{(Count is { } n ? $" ({n} values)" : "")}";
-}
-
-/// <summary>What <c>project.py scan</c> reports about a collaborator's file.</summary>
-public sealed record ScanResult(IReadOnlyList<ScanSheet> Sheets, IReadOnlyList<ScanFinding> Findings, int Errors)
-{
-    public IEnumerable<ScanFinding> Warnings => Findings.Where(f => !f.IsError);
+    /// <summary>Each sheet with its size: "Samples: 40 rows, 12 columns".</summary>
+    public string Summary => string.Join("; ", Sheets.Select(s => $"{s.Sheet}: {s.Rows} rows, {s.Columns.Count} columns"));
 }
 
 /// <summary>The Octopus input file written for a project.</summary>

@@ -386,7 +386,7 @@ public sealed class SetupService
         if (profile.ChecksCommits)
         {
             // The repository's pre-commit hook, so a commit from a terminal in this clone gets the
-            // same identifier check the app runs before its own commits.
+            // same check the app runs before its own commits.
             await GitConfigAsync(path, "core.hooksPath", ".githooks", cancellationToken).ConfigureAwait(false);
         }
     }

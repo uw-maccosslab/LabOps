@@ -6,7 +6,7 @@ namespace LabOps.Engines.Projects;
 /// <summary>
 /// Reading a collaborator's sheet (.csv, .xlsx, .xlsm) as rows, the way project.py did with
 /// Python's csv module and openpyxl: the same text decoding, the same CSV quoting rules, and the
-/// same cell values, so the identifier check sees exactly what it saw before.
+/// same cell values, so Claude reads exactly what it read before.
 /// </summary>
 public static partial class Sheets
 {

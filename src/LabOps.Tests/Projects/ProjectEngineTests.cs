@@ -99,18 +99,14 @@ public sealed class ProjectEngineTests
     }
 
     [Fact]
-    public void A_scan_lists_columns_and_findings_without_values()
+    public void A_scan_lists_each_sheet_with_its_rows_and_columns()
     {
         var json = Fixture("project-scan.json");
         using var doc = ProjectEngine.Answer(json);
         var scan = doc.RootElement.Deserialize<ScanResult>(EngineJson.Options)!;
 
-        scan.Errors.ShouldBe(1);
         scan.Sheets.Single().Columns.ShouldBe(["Sample_ID", "Patient Name", "Collection date", "Notes"]);
-        // Collection dates are kept (LabOps-Projects engine 26.2.0); a name is still an error.
-        scan.Findings.Where(f => f.IsError).Select(f => f.Column).ShouldBe(["Patient Name"]);
-        scan.Warnings.Single().Column.ShouldBe("Notes");
-        json.ShouldNotContain("Pat Doe");
+        scan.Summary.ShouldBe("manifest.csv: 2 rows, 4 columns");
     }
 
     [Fact]

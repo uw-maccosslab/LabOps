@@ -7,7 +7,7 @@
         <TextBlock DockPanel.Dock="Top" Text="{Binding Title}" Style="{StaticResource Heading}" Margin="0,0,0,8" />
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
             <ComboBox DockPanel.Dock="Left" Width="300" ItemsSource="{Binding Files}" SelectedItem="{Binding SelectedFile}"
-                      ToolTip="The organized sample table, or a file the collaborator sent, as converted to CSV without identifying information." />
+                      ToolTip="The organized sample table, or a CSV file the collaborator sent." />
             <Button DockPanel.Dock="Right" Content="Show in folder" Click="OnShowInFolder" Margin="8,0,0,0" />
             <TextBlock DockPanel.Dock="Left" Text="Search" VerticalAlignment="Center" Margin="12,0,0,0" />
             <TextBox x:Name="SearchBox" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" Margin="8,0,0,0" VerticalContentAlignment="Center"

@@ -364,46 +364,6 @@ def json_cases() -> list[dict]:
     return cases
 
 
-EXTRA_HEADERS = [
-    "", "Name", "names", "Patient_Name", "PatientName", "patientNAME", "Ｎａｍｅ", "Na​me", "Prénom", "Apellido",
-    "Address1", "HomeAddress2", "e_mail", "E Mail", "Telephone #", "Zip+4", "ZIP_CODE", "PostCode", "Social Security",
-    "SocialSecurityNumber", "MedicalRecordNo", "Subject Initial", "Middle Initial", "Initial", "Initial weight",
-    "Pt Initial", "Specificity", "mRNA", "Cities", "Counties", "Addresses", "Emails", "Phones", "Owners", "Contacts",
-    "Sample_Name", "SampleName", "filename", "Run name", "raw file name", "Lab Name", "Folder name", "dataset name",
-    "Patient ID", "patient", "Patient #", "Donor", "Batch3", "Plate10", "Ａｄｄｒｅｓｓ", "naïve", "Sample­Name",
-    "名前", "Tube 1", "x" * 40, "First-Name", "first.name", "FIRST NAME", "FullName", "Birth Year", "BirthWeight",
-    "Collection date", "Age", "Sex", "Notes", "Comments",
-]
-
-CONTACT_TEXTS = [
-    "", "206-555-0100", "(206) 555-0100", "+1 206 555 0100", "206.555.0100", "2065550100", "+44 20 7946 0958",
-    "+57.021464", "+57.02 1464", "pat@example.org", "pat at example dot org", "a@b.c", "x@y.co", "S-123-4567-8",
-    "123-456-7890 and more", "call 555 0100", "+1 (206) 555-0100", "+١٢٣ 4567 8901", "BC-2026-0001",
-    "1-800-555-0199", "+33 1 23 45 67 89", "(206)555-0100", "206 555 0100", "206-5550100",
-]
-
-
-def deidentification_cases(engine, root: Path) -> dict:
-    sys.path.insert(0, str(root / "tests"))
-    spec = importlib.util.spec_from_file_location("test_deid", root / "tests" / "test_deidentification.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    headers = list(EXTRA_HEADERS) + list(getattr(module, "LAB_TEMPLATE", []))
-    for item in vars(module).values():
-        for mark in getattr(item, "pytestmark", []):
-            if mark.name == "parametrize" and mark.args[0] == "header":
-                headers += [h for h in mark.args[1] if isinstance(h, str)]
-    seen, header_cases = set(), []
-    for h in headers:
-        if h in seen:
-            continue
-        seen.add(h)
-        hit = engine.check_header(h)
-        header_cases.append({"header": h, "words": engine.header_words(h), "hit": list(hit) if hit else None})
-    contact_cases = [{"text": t, "phone": engine.has_phone(t), "contact": engine.has_contact_details(t)} for t in CONTACT_TEXTS]
-    return {"headers": header_cases, "contacts": contact_cases}
-
-
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__)
@@ -416,7 +376,6 @@ def main() -> int:
         "yaml-load.json": {"engine_version": engine.ENGINE_VERSION, "cases": load_cases(engine, root)},
         "yaml-edits.json": {"engine_version": engine.ENGINE_VERSION, **edit_cases(engine, root)},
         "json-load.json": {"engine_version": engine.ENGINE_VERSION, "cases": json_cases()},
-        "deidentification.json": {"engine_version": engine.ENGINE_VERSION, **deidentification_cases(engine, root)},
     }
     texts = {name: json.dumps(table, indent=1, ensure_ascii=True) + "\n" for name, table in tables.items()}
     leaks = sorted({(name, n) for name, text in texts.items() for n in private_names(root) if n in text.lower()})

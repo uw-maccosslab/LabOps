@@ -334,7 +334,6 @@ public static partial class Validation
         Funding(p["funding"], output, optional: false);
         Links(p, output);
         Protocols(p, output);
-        output.AddRange(Reviews.Rules(p));
         var wiki = p["wiki"];
         if (wiki is not null)
         {
@@ -368,7 +367,6 @@ public static partial class Validation
         Funding(e["funding"], output, optional: true);
         Links(e, output, panorama: true);
         Protocols(e, output);
-        output.AddRange(Reviews.Rules(e));
         if (e["wiki"] is not null)
         {
             output.Add(("WARN", "the wiki page belongs to the project, not the experiment"));
@@ -484,7 +482,7 @@ public static partial class Validation
         return output;
     }
 
-    /// <summary>The structure of the organized sample table (its identifiers are checked separately).</summary>
+    /// <summary>The structure of the organized sample table.</summary>
     public static List<(string, string)> ValidateSamples(ProjectRepository repo, string path)
     {
         var output = new List<(string, string)>();
@@ -583,7 +581,7 @@ public static partial class Validation
         return -1;
     }
 
-    /// <summary>The shape of wiki.yaml (its identifiers are part of the pre-commit check).</summary>
+    /// <summary>The shape of wiki.yaml.</summary>
     public static List<(string, string)> ValidateWiki(ProjectRepository repo, string path)
     {
         object? w;

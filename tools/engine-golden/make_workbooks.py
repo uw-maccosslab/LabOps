@@ -1,5 +1,5 @@
-"""Writes .xlsx files with every kind of cell the identifier check meets, for the parity tests
-(ParityTests) to scan with both engines. Synthetic values only.
+"""Writes .xlsx files with every kind of cell the sheet reader meets, for the parity tests
+(ParityTests) to read with both engines. Synthetic values only.
 
     uv run --project <LabOps-Projects clone> python tools/engine-golden/make_workbooks.py <folder>
 """

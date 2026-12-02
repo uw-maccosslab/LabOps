@@ -1,5 +1,5 @@
-# Originals as received from collaborators. Never committed: they may hold identifiers. Only
-# deidentified CSV conversions go under projects/*/*/metadata/received/.
+# Working files, such as the Octopus input. A collaborator's original goes in its project's
+# metadata/received/ and is committed.
 inbox/
 ~$*
 .DS_Store

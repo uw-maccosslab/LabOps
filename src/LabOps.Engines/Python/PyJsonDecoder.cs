@@ -10,7 +10,7 @@ public sealed class PyJsonException(string message) : Exception(message);
 /// <summary>
 /// Python's json.loads (the C scanner in Modules/_json.c, which the json module uses): the same
 /// values (NaN and Infinity included, whole numbers as ints, the last duplicate key winning) and the
-/// same error messages, which the identifier check shows for a JSON file it cannot read.
+/// same error messages, for a JSON file the engine cannot read.
 /// </summary>
 public static class PyJsonDecoder
 {

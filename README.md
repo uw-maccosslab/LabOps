@@ -119,9 +119,9 @@ Projects:
 - Each step has the buttons for its work, and shows what was recorded for it. They work whatever
   the step's status, so a Panorama folder or a notebook can be recorded before the work starts:
   - **Metadata organized:** **Organize with Claude** (choose the collaborator's sample sheet; it
-    is checked for identifying information first and never shared, and Claude builds the sample
-    table from it) and **View samples** (the table in a grid to sort and search, with the QC rows
-    counted, and the deidentified files it was made from).
+    is kept in the project's `metadata/received/` for the lab, and Claude builds the sample table
+    from it) and **View samples** (the table in a grid to sort and search, with the QC rows
+    counted, and the files it was made from).
   - **Plate layout:** **Open in Octopus** and **Import layout**, to lay the samples out on plates
     and keep the layout.
   - **Sample prep** (or an experiment's assay development or data acquisition): **Add notebook**,

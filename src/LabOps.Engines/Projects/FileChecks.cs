@@ -1,45 +1,27 @@
 using System.Diagnostics;
 using System.Text;
-using LabOps.Engines.Python;
 using LabOps.Engines.Yaml;
-using static LabOps.Engines.Projects.Deidentification;
 
 namespace LabOps.Engines.Projects;
 
 /// <summary>
-/// What may be committed under projects/, file by file: only text the identifier check can read,
-/// with records and the wiki text keeping contact details off the shared wiki page, and the
-/// pre-commit check that runs this on every staged file (check --staged).
+/// What may be committed under projects/, file by file, and the pre-commit check that runs this on
+/// every staged file (check --staged). Sample details are not checked: everyone with access to
+/// LabOps-Projects may see all of them, and human samples come under an IRB-approved protocol
+/// (Mike's decision of 2026-12-01, which replaced the identifier rules ported from project.py).
+/// What is left keeps the records readable and the repository fit to clone.
 /// </summary>
 public static class FileChecks
 {
-    // Only text the identifier check can read is committed under projects/. Sheets are converted to
-    // CSV first: a workbook can hide columns, sheets and comments that nobody looked at, and a PDF or
-    // document cannot be checked at all. Originals stay in inbox/.
-    public static readonly IReadOnlySet<string> AllowedInProjects = new HashSet<string>(StringComparer.Ordinal) { ".yaml", ".yml", ".csv", ".json", ".md" };
-
-    // Sheets, documents and archives, which are never committed anywhere in the repository.
-    public static readonly IReadOnlySet<string> NeverCommitted = new HashSet<string>(StringComparer.Ordinal)
-    {
-        ".xlsx", ".xlsm", ".xlsb", ".xls", ".ods", ".numbers", ".tsv", ".pdf", ".doc", ".docx", ".odt",
-        ".rtf", ".ppt", ".pptx", ".zip", ".7z", ".sav", ".dta", ".sas7bdat", ".rds", ".rdata",
-    };
-
-    public const int MaxReceivedBytes = 5 * 1024 * 1024;
+    // GitHub refuses a file over 100 MB and warns over 50 MB, and every clone carries every version
+    // of every file forever. A collaborator's manifest or sample sheet is far smaller; anything this
+    // large is data that belongs on Panorama.
+    public const int MaxFileBytes = 25 * 1024 * 1024;
 
     // The records, each at its place; a file of the same name anywhere else is data.
     private static readonly Dictionary<string, int> RecordDepths = new(StringComparer.Ordinal)
     {
         ["lab.yaml"] = 3, ["project.yaml"] = 4, ["experiment.yaml"] = 5,
-    };
-
-    // What a project's wiki page shows from each record. Collaborators can read the page, so these
-    // fields get the rule wiki.yaml gets: no email addresses or phone numbers.
-    private static readonly Dictionary<string, string[]> PublishedFields = new(StringComparer.Ordinal)
-    {
-        ["lab.yaml"] = ["pi", "institution"],
-        ["project.yaml"] = ["title", "funding", "sample_type", "species", "lab_contact", "steps", "protocols"],
-        ["experiment.yaml"] = ["title", "instrument", "steps", "protocols", "panorama"],
     };
 
     /// <summary>What a file under projects/ is: "record", "wiki" (a project's wiki.yaml) or "data".</summary>
@@ -54,42 +36,23 @@ public static class FileChecks
         return parts[^1] == Validation.WikiFile && parts.Length == 4 ? "wiki" : "data";
     }
 
-    public static List<Finding> PublishedFindings(PyDict d, string fileName, string source) =>
-        [.. PublishedFields[fileName].SelectMany(key => Strings(d[key], key))
-            .Where(s => HasContactDetails(s.Text)).Select(s => Error(source, SharedPage, s.Where))];
-
-    /// <summary>The page is shared with the collaborators: no email addresses or phone numbers in it.</summary>
-    public static List<Finding> WikiFindings(string text, string name)
-    {
-        object? w;
-        try
-        {
-            w = YamlLoader.Load(text);
-        }
-        catch (YamlProblemException ex)
-        {
-            return [Error(name, $"is not valid YAML, so it cannot be checked ({ex.Problem} (line {ex.Line}))")];
-        }
-
-        return [.. Strings(w).Where(s => HasContactDetails(s.Text)).Select(s => Error(name, SharedPage, s.Where))];
-    }
-
     /// <summary>
-    /// check_file: the rules for one file under projects/, from its repository path and what it holds.
-    /// `parseErrors` false leaves a record that does not parse to the structure check, which reports it.
+    /// check_file: the problems with one file under projects/, from its repository path and what it
+    /// holds, each as "path: message". `parseErrors` false leaves a record that does not parse to
+    /// the structure check, which reports it.
     /// </summary>
-    public static List<Finding> CheckFile(string name, byte[] data, bool parseErrors = true)
+    public static List<string> CheckFile(string name, byte[] data, bool parseErrors = true)
     {
         var fileName = name[(name.LastIndexOf('/') + 1)..];
-        if (fileName == ".gitkeep")
+        if (data.Length > MaxFileBytes)
         {
-            return [];
+            return [$"{name}: is larger than {MaxFileBytes / (1024 * 1024)} MB; keep data this large on Panorama and link the folder"];
         }
 
-        if (!AllowedInProjects.Contains(Suffix(name)))
+        var role = Role(name);
+        if (role == "data")
         {
-            return [Error(name, "only CSV, YAML, JSON and Markdown files are committed here; convert a sheet to CSV "
-                                + "(labops projects sheet) and keep originals such as spreadsheets and PDFs in inbox/")];
+            return [];
         }
 
         string text;
@@ -99,30 +62,23 @@ public static class FileChecks
         }
         catch (EngineError ex)
         {
-            return [Error(name, $"could not be read, so it cannot be checked: {ex.Message}")];
+            return [$"{name}: could not be read: {ex.Message}"];
         }
 
-        switch (Role(name))
+        if (role == "record")
         {
-            case "record":
-                var (d, problem) = Records.Parse(text, fileName);
-                if (problem is not null)
-                {
-                    return parseErrors ? [Error(name, problem)] : [];
-                }
+            var (_, problem) = Records.Parse(text, fileName);
+            return problem is not null && parseErrors ? [$"{name}: {problem}"] : [];
+        }
 
-                return PublishedFindings(d, fileName, name);
-            case "wiki":
-                return WikiFindings(text, name);
-            default:
-                var found = new List<Finding>();
-                if (name.Contains("/metadata/received/", StringComparison.Ordinal) && data.Length > MaxReceivedBytes)
-                {
-                    found.Add(Error(name, $"is larger than {MaxReceivedBytes / (1024 * 1024)} MB"));
-                }
-
-                found.AddRange(DataFindings(name, text));
-                return found;
+        try
+        {
+            YamlLoader.Load(text);
+            return [];
+        }
+        catch (YamlProblemException ex)
+        {
+            return [$"{name}: is not valid YAML ({ex.Problem} (line {ex.Line}))"];
         }
     }
 
@@ -168,14 +124,14 @@ public static class FileChecks
     private static readonly string[] FileModes = ["100644", "100755"];   // a link is 120000 and a submodule 160000
 
     /// <summary>
-    /// The pre-commit check: every file the commit adds or changes, as it is staged, wherever it is.
-    /// Under projects/ the identifier rules and the records' structure; elsewhere, no sheet or
-    /// document is committed at all and a CSV gets the identifier rules.
+    /// The pre-commit check: every file the commit adds or changes under projects/, as it is
+    /// staged, and nothing from inbox/ (working files such as the Octopus input).
     /// </summary>
     public static List<(string Level, string Message)> CheckStaged(ProjectRepository repo)
     {
         var entries = StagedFiles(repo.Root);
-        var contents = ReadBlobs(repo.Root, [.. entries.Where(e => FileModes.Contains(e.Mode)).Select(e => e.Blob)]);
+        var underProjects = entries.Where(e => e.Path.StartsWith("projects/", StringComparison.OrdinalIgnoreCase) && FileModes.Contains(e.Mode)).ToList();
+        var contents = ReadBlobs(repo.Root, [.. underProjects.Select(e => e.Blob)]);
         var known = repo.People();
         var found = new List<(string, string)>();
         foreach (var (mode, blob, name) in entries)
@@ -183,58 +139,30 @@ public static class FileChecks
             var lower = name.ToLowerInvariant();
             if (lower.StartsWith("inbox/", StringComparison.Ordinal))
             {
-                found.Add(("ERROR", $"{name}: inbox/ holds originals and is never committed; unstage it"));
+                found.Add(("ERROR", $"{name}: inbox/ holds working files and is never committed; unstage it (a collaborator's "
+                                    + "original goes in the project's metadata/received/)"));
                 continue;
             }
 
-            var underProjects = lower.StartsWith("projects/", StringComparison.Ordinal);
+            if (!lower.StartsWith("projects/", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
             if (!FileModes.Contains(mode))
             {
-                if (underProjects)
-                {
-                    found.Add(("ERROR", $"{name}: only files are committed under projects/, not links or submodules"));
-                }
-
+                found.Add(("ERROR", $"{name}: only files are committed under projects/, not links or submodules"));
                 continue;
             }
 
             var data = contents.GetValueOrDefault(blob, []);
-            List<Finding> findings;
-            if (underProjects)
+            var problems = CheckFile(name, data);
+            found.AddRange(problems.Select(p => ("ERROR", p)));
+            if (problems.Count == 0 && Role(name) != "data")
             {
-                findings = CheckFile(name, data);
-                try
-                {
-                    findings.AddRange(StagedRules(name, Sheets.DecodeText(data, name), known)
-                        .Where(r => r.Level == "ERROR").Select(r => Error(name, r.Message)));
-                }
-                catch (EngineError)
-                {
-                    // unreadable text, which CheckFile has reported
-                }
+                found.AddRange(StagedRules(name, Sheets.DecodeText(data, name), known)
+                    .Where(r => r.Level == "ERROR").Select(r => ("ERROR", $"{name}: {r.Message}")));
             }
-            else if (NeverCommitted.Contains(Suffix(lower)))
-            {
-                findings = [Error(name, "spreadsheets, PDFs and documents are never committed; keep the original in "
-                                        + "inbox/<project>/ and commit a CSV conversion under the project's metadata/received/")];
-            }
-            else if (Suffix(lower) == ".csv")
-            {
-                try
-                {
-                    findings = DataFindings(name, Sheets.DecodeText(data, name));
-                }
-                catch (EngineError ex)
-                {
-                    findings = [Error(name, $"could not be read, so it cannot be checked: {ex.Message}")];
-                }
-            }
-            else
-            {
-                continue;
-            }
-
-            found.AddRange(Reviews.Apply(repo, findings).Select(f => (f.Level, f.Text())));
         }
 
         return found;

@@ -5,8 +5,8 @@ using System.Text;
 namespace LabOps.Core.Projects;
 
 /// <summary>
-/// A project's organized sample table (metadata/samples.csv), or one of the deidentified files
-/// it was made from (metadata/received/*.csv), read for viewing. The engine owns what these files
+/// A project's organized sample table (metadata/samples.csv), or one of the CSV files it was made
+/// from (metadata/received/*.csv), read for viewing. The engine owns what these files
 /// must contain; this only reads CSV as the engine and Claude write it (RFC 4180, UTF-8).
 /// </summary>
 public sealed class SampleTable

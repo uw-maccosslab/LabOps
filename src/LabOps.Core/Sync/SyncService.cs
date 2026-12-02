@@ -87,7 +87,7 @@ public sealed record CommitProblem(string Level, string Message)
 }
 
 /// <summary>
-/// Judges what is staged before it is committed (the projects repository's identifier check).
+/// Judges what is staged before it is committed (the projects repository's pre-commit check).
 /// Git history keeps whatever is committed, so this runs before the commit, never after.
 /// </summary>
 public interface IPreCommitCheck
