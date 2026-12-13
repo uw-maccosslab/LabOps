@@ -18,6 +18,7 @@
     <Authors>MacCoss Lab, University of Washington</Authors>
     <Copyright>Copyright (c) MacCoss Lab, University of Washington</Copyright>
     <RepositoryUrl>https://github.com/uw-maccosslab/LabOps</RepositoryUrl>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
   </PropertyGroup>
 
   <PropertyGroup>
