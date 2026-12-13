@@ -810,15 +810,17 @@ public sealed partial class ChatViewModel : ObservableObject, IClaudeHostUi
     public async Task<PermissionDecision> RequestPermissionAsync(PermissionRequest request, CancellationToken cancellationToken)
     {
         var repository = _repository?.Profile.Id ?? "";
-        if (_permissions.IsAllowed(repository, request))
+        // Where this conversation's commands run, and the one other folder it may read.
+        string[] folders = [.. new[] { _repository?.Path, _attachmentsFolder }.OfType<string>()];
+        if (_permissions.IsAllowed(repository, request, folders))
         {
             return new PermissionDecision(true);
         }
 
-        var (allow, remember) = await _dispatcher.InvokeAsync(() => PermissionWindow.Ask(request, PermissionMemory.Describe(request)));
+        var (allow, remember) = await _dispatcher.InvokeAsync(() => PermissionWindow.Ask(request, PermissionMemory.Describe(request, folders)));
         if (allow && remember)
         {
-            _permissions.Remember(repository, request);
+            _permissions.Remember(repository, request, folders);
         }
 
         await _dispatcher.InvokeAsync(() => Items.Add(new NoticeItem(
