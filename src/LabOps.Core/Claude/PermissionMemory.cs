@@ -36,10 +36,24 @@ public sealed class PermissionMemory
     private const string LookUpTools = "*look-up";
 
     /// <summary>Programs that only print or read, allowed inside any Bash step (see the remarks).</summary>
+    /// <remarks>
+    /// Not sort, whose --compress-program runs another program, and not jq, whose <c>env</c>
+    /// prints every environment variable, GitHub tokens included.
+    /// </remarks>
     private static readonly HashSet<string> Helpers = new(StringComparer.Ordinal)
     {
-        "echo", "printf", "cat", "head", "tail", "wc", "ls", "grep", "cut", "tr", "sort", "base64", "jq",
+        "echo", "printf", "cat", "head", "tail", "wc", "ls", "grep", "cut", "tr", "base64",
         "pwd", "cd", "true", "basename", "dirname", "nl", "column",
+    };
+
+    /// <summary>
+    /// Commands that can change the folder or what later commands do (pushd ~, export CDPATH=...,
+    /// source a file). After one, no later helper is trusted to stay inside the repository.
+    /// </summary>
+    private static readonly HashSet<string> StateChangers = new(StringComparer.Ordinal)
+    {
+        "pushd", "popd", "export", "declare", "typeset", "local", "readonly", "set", "shopt", "source", ".",
+        "alias", "eval", "builtin", "command", "enable", "hash", "unset",
     };
 
     /// <summary>The first word of a connector tool's name that marks it as only looking things up.</summary>
@@ -147,15 +161,29 @@ public sealed class PermissionMemory
         var inside = true;
         foreach (var c in commands)
         {
+            // A variable can move what a later helper reads (CDPATH=/c/Users/x; cd .ssh; cat id).
+            if (c.Assigns)
+            {
+                inside = false;
+            }
+
+            if (c.Program.Length == 0)
+            {
+                continue;
+            }
+
             // PowerShell can run a command from a helper's arguments ((...), { ... }), so only Bash steps get helpers.
             var helper = posix && inside && !c.WritesFile && Helpers.Contains(c.Program)
-                && c.Arguments.All(a => StaysInside(a, folders))
-                && !(c.Program == "sort" && c.Arguments.Any(a => a.StartsWith("-o", StringComparison.Ordinal) || a.StartsWith("--output", StringComparison.Ordinal)));
+                && c.Arguments.All(a => StaysInside(a, folders));
 
             if (c.Program == "cd")
             {
-                // cd with no folder goes home.
-                inside = inside && c.Arguments.Count > 0 && helper;
+                // cd with no folder goes home, and cd - goes back to wherever the shell was before.
+                inside = inside && c.Arguments.Count > 0 && !c.Arguments.Contains("-") && helper;
+            }
+            else if (StateChangers.Contains(c.Program))
+            {
+                inside = false;
             }
 
             if (!helper)
@@ -169,13 +197,16 @@ public sealed class PermissionMemory
 
     /// <summary>The program each part of a command line runs; null when a command is hidden inside another.</summary>
     internal static IReadOnlyList<string>? Programs(string commandLine, bool posix = true) =>
-        Commands(commandLine, posix)?.Select(c => c.Program).ToList();
+        Commands(commandLine, posix)?.Where(c => c.Program.Length > 0).Select(c => c.Program).ToList();
 
-    /// <summary>One program a command line runs, with its arguments.</summary>
-    internal sealed record Command(string Program, IReadOnlyList<string> Arguments, bool WritesFile);
+    /// <summary>One program a command line runs, with its arguments; an empty program for a line that only sets variables.</summary>
+    internal sealed record Command(string Program, IReadOnlyList<string> Arguments, bool WritesFile, bool Assigns = false);
 
     private static readonly HashSet<string> Keywords = new(StringComparer.Ordinal) { "if", "then", "else", "elif", "do", "while", "until", "!", "time", "{", "(" };
-    private static readonly HashSet<string> Headers = new(StringComparer.Ordinal) { "for", "select", "case", "function" };
+    // A loop's header runs nothing itself; its commands follow "do" in later segments.
+    private static readonly HashSet<string> Headers = new(StringComparer.Ordinal) { "for", "select" };
+    // A case arm or a function body runs commands in the same segment as its header, where they cannot be told apart.
+    private static readonly HashSet<string> Unjudged = new(StringComparer.Ordinal) { "case", "function" };
     private static readonly HashSet<string> Closers = new(StringComparer.Ordinal) { "done", "fi", "esac", "}", ")", ";;" };
     private static readonly HashSet<string> NoFile = new(StringComparer.OrdinalIgnoreCase) { "/dev/null", "nul", "$null", "/dev/stdout", "/dev/stderr" };
 
@@ -256,6 +287,13 @@ public sealed class PermissionMemory
                     break;
                 case '<' when posix && next == '<':
                 {
+                    // In arithmetic, << shifts bits; read as a here-document it would hide the lines after it.
+                    var sofar = current.ToString();
+                    if (sofar.Contains("((", StringComparison.Ordinal) || sofar.Contains("$[", StringComparison.Ordinal))
+                    {
+                        return null;
+                    }
+
                     var end = HereDocumentWord(line, i + 2, out var word, out var quoted, out var stripTabs);
                     if (word.Length == 0)
                     {
@@ -324,23 +362,46 @@ public sealed class PermissionMemory
         var commands = new List<Command>();
         foreach (var (text, writesFile) in segments)
         {
-            var words = Words(text.Trim().TrimStart('(', '{'));
+            var words = Words(text.Trim().TrimStart('(', '{'), posix);
             // Skip leading variable assignments (NAME=value command ...) and shell keywords (if, do, ...).
             var start = 0;
+            var assigns = false;
             while (start < words.Count && (Assignment.IsMatch(words[start]) || Keywords.Contains(words[start])))
             {
+                assigns |= Assignment.IsMatch(words[start]);
                 start++;
             }
 
-            if (start == words.Count || Headers.Contains(words[start]) || Closers.Contains(words[start]))
+            if (start < words.Count && Unjudged.Contains(words[start]))
             {
+                return null;
+            }
+
+            if (start < words.Count && Closers.Contains(words[start]))
+            {
+                // A redirection on a closer applies to the whole block: done < ~/.netrc, { cat x; } > file.
+                if (writesFile || words.Skip(start + 1).Any(w => !JoinedOutput.IsMatch(w)))
+                {
+                    return null;
+                }
+
+                continue;
+            }
+
+            if (start == words.Count || Headers.Contains(words[start]))
+            {
+                if (assigns)
+                {
+                    commands.Add(new Command("", [], writesFile, Assigns: true));
+                }
+
                 continue;
             }
 
             var program = words[start].TrimEnd(')');
             if (program.Length > 0)
             {
-                commands.Add(new Command(program, words[(start + 1)..], writesFile));
+                commands.Add(new Command(program, words[(start + 1)..], writesFile, assigns));
             }
         }
 
@@ -348,19 +409,31 @@ public sealed class PermissionMemory
     }
 
     private static readonly Regex Assignment = new(@"^[A-Za-z_][A-Za-z0-9_]*\+?=", RegexOptions.CultureInvariant);
+    private static readonly Regex JoinedOutput = new(@"^\d*>&\d$", RegexOptions.CultureInvariant);
 
-    /// <summary>The words of one command, split on unquoted spaces, with their quotes removed.</summary>
-    private static List<string> Words(string text)
+    /// <summary>
+    /// The words of one command, split on unquoted spaces, with their quotes removed and, in Bash,
+    /// backslash escapes read as Bash reads them. Reading them any other way lets an escaped quote
+    /// (<c>x\"</c>) open a quote Bash never opened and hide the next words inside one argument.
+    /// </summary>
+    private static List<string> Words(string text, bool posix)
     {
         var words = new List<string>();
         var word = new StringBuilder();
         var inWord = false;
         char? quote = null;
-        foreach (var c in text)
+        for (var i = 0; i < text.Length; i++)
         {
+            var c = text[i];
+            var next = i + 1 < text.Length ? text[i + 1] : (char?)null;
             if (quote is not null)
             {
-                if (c == quote)
+                if (posix && quote == '"' && c == '\\' && next is '$' or '`' or '"' or '\\')
+                {
+                    word.Append(next.Value);
+                    i++;
+                }
+                else if (c == quote)
                 {
                     quote = null;
                 }
@@ -369,6 +442,14 @@ public sealed class PermissionMemory
                     word.Append(c);
                 }
 
+                continue;
+            }
+
+            if (posix && c == '\\' && next is not null)
+            {
+                inWord = true;
+                word.Append(next.Value);
+                i++;
                 continue;
             }
 
@@ -496,22 +577,48 @@ public sealed class PermissionMemory
         return !NoFile.Contains(target);
     }
 
-    private static readonly Regex Variable = new(@"\$[A-Za-z_{]|%[A-Za-z_]+%", RegexOptions.CultureInvariant);
+    private static readonly Regex Redirection = new(@"^\d*(<<<|<<-?|<>|<&|>&|>>|>\||&>>|&>|<|>)", RegexOptions.CultureInvariant);
+    private static readonly Regex WindowsVariable = new(@"%[A-Za-z_]+%", RegexOptions.CultureInvariant);
+    private static readonly Regex DotGlob = new(@"^\.[*?\[]", RegexOptions.CultureInvariant);
     private static readonly Regex DriveRoot = new(@"^[A-Za-z]:[\\/]", RegexOptions.CultureInvariant);
+    private static readonly Regex DriveRelative = new(@"^[A-Za-z]:", RegexOptions.CultureInvariant);
     private static readonly Regex GitBashDrive = new(@"^/([A-Za-z])(/|$)", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// True when an argument names nothing outside <paramref name="folders"/>: no absolute path
     /// elsewhere, no way up out of the repository, no home folder or variable that could be either.
     /// </summary>
+    /// <remarks>
+    /// The argument is the word before Bash expands it, so anything Bash would still expand
+    /// ({..,x}, {~,x}, $'\x2f...', $HOME, .* that may match ..) is taken as reaching outside.
+    /// </remarks>
     internal static bool StaysInside(string argument, IReadOnlyList<string> folders)
     {
-        // --file=/path names a path after the equals sign.
-        var value = argument.StartsWith('-') && argument.IndexOf('=', StringComparison.Ordinal) is var equals and > 0
-            ? argument[(equals + 1)..]
-            : argument;
+        // A redirection joined to its target (<~/.netrc, 2>file) names that target; a bare one names the next word.
+        var value = Redirection.Replace(argument, "", 1);
+        if (value.Length == 0)
+        {
+            return true;
+        }
 
-        if (value.StartsWith('~') || Variable.IsMatch(value))
+        if (value.StartsWith('-'))
+        {
+            if (value.IndexOf('=', StringComparison.Ordinal) is var equals and > 0)
+            {
+                // --file=/path names a path after the equals sign.
+                value = value[(equals + 1)..];
+            }
+            else if (!value.StartsWith("--", StringComparison.Ordinal) && AttachedPath(value) is { } attached)
+            {
+                // -f/path names a path after the option letter.
+                value = attached;
+            }
+        }
+
+        // A $ at the very end is a pattern's end of line (grep ",Study$"); anywhere else Bash may expand it.
+        var dollar = value.IndexOf('$', StringComparison.Ordinal);
+        if (value.StartsWith('~') || value.Contains('{', StringComparison.Ordinal) || value.Contains('}', StringComparison.Ordinal)
+            || (dollar >= 0 && dollar < value.Length - 1) || WindowsVariable.IsMatch(value) || DotGlob.IsMatch(value))
         {
             return false;
         }
@@ -519,6 +626,12 @@ public sealed class PermissionMemory
         if (NoFile.Contains(value))
         {
             return true;
+        }
+
+        // C:file is relative to whatever folder drive C: was last in, not to the repository.
+        if (DriveRelative.IsMatch(value) && !DriveRoot.IsMatch(value))
+        {
+            return false;
         }
 
         string path;
@@ -557,6 +670,23 @@ public sealed class PermissionMemory
         }
 
         return folders.Any(f => IsWithin(full, f));
+    }
+
+    /// <summary>The path joined to a short option (-f/c/Users/x), from where it starts; null when there is none.</summary>
+    private static string? AttachedPath(string option)
+    {
+        for (var i = 2; i < option.Length; i++)
+        {
+            var c = option[i];
+            if (c is '/' or '\\' or '~'
+                || (char.IsAsciiLetter(c) && i + 1 < option.Length && option[i + 1] == ':')
+                || option.AsSpan(i).StartsWith(".."))
+            {
+                return option[i..];
+            }
+        }
+
+        return null;
     }
 
     private static bool IsWithin(string path, string folder)

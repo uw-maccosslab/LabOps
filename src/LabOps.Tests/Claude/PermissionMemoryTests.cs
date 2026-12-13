@@ -134,7 +134,7 @@ public sealed class PermissionMemoryTests
     [InlineData("cd && cat .netrc")]
     [InlineData("echo hi > C:/somewhere/else.txt")]
     [InlineData("echo hi > notes.txt")]
-    [InlineData("sort -o out.txt in.txt")]
+    [InlineData("sort in.txt")]
     public void A_helper_that_reaches_outside_or_writes_a_file_still_asks(string command)
     {
         new PermissionMemory().IsAllowed("projects", Bash(command), Folders).ShouldBeFalse();
@@ -170,6 +170,65 @@ public sealed class PermissionMemoryTests
         PermissionMemory.Programs("uv run python scripts/quote.py build Q \\\n  --json").ShouldBe(["uv"]);
         PermissionMemory.Programs("(cd sub && ls)").ShouldBe(["cd", "ls"]);
         PermissionMemory.Describe(Bash("\"C:\\Program Files\\Tool\\tool.exe\" --version")).ShouldBe("tool.exe");
+    }
+
+    /// <summary>Ways to make a step look like harmless helpers inside the repository, from the pull request's review.</summary>
+    [Theory]
+    [InlineData("case x in x) rm -rf projects;; esac")]
+    [InlineData("function f { rm -rf projects; }; f")]
+    [InlineData("CDPATH=/c/Users/someone; cd .ssh; cat id_ed25519")]
+    [InlineData("CDPATH=/c/Users/someone cd .ssh && cat id_ed25519")]
+    [InlineData("cat <~/.netrc")]
+    [InlineData("head <\"C:\\Users\\someone\\.netrc\"")]
+    [InlineData("cat x\\\" ~/.netrc \\\"")]
+    [InlineData("cat {..,x}/LabOps-Quotes/config/app.yaml")]
+    [InlineData("cat {~,x}/.netrc")]
+    [InlineData("cat $'\\x2fc/Users/someone/.netrc'")]
+    [InlineData("cat .?/LabOps-Quotes/secret.txt")]
+    [InlineData("cat C:.netrc")]
+    [InlineData("(( y = 1 << 2 ))\nrm -rf projects")]
+    [InlineData("cd - && cat .netrc")]
+    [InlineData("sort --compress-program=sh -S 1 -T . big.csv")]
+    [InlineData("jq -n env")]
+    [InlineData("grep -o -f/c/Users/someone/.netrc -r .")]
+    [InlineData("while read l; do echo x; done < ~/.netrc")]
+    [InlineData("{ echo x; } > /c/Users/someone/.bashrc")]
+    public void A_disguised_step_still_asks(string command)
+    {
+        var memory = new PermissionMemory();
+
+        memory.IsAllowed("projects", Bash(command), Folders).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_remembered_folder_changer_does_not_vouch_for_the_helpers_after_it()
+    {
+        var memory = new PermissionMemory();
+        memory.Remember("projects", Bash("pushd projects"), Folders);
+        memory.Remember("projects", Bash("export FOO=1"), Folders);
+
+        memory.IsAllowed("projects", Bash("pushd projects"), Folders).ShouldBeTrue();
+        memory.IsAllowed("projects", Bash("pushd ~ && cat .netrc"), Folders).ShouldBeFalse();
+        memory.IsAllowed("projects", Bash("export CDPATH=/c/Users/someone; cd .ssh; cat id_ed25519"), Folders).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Arithmetic_shifts_and_closers_do_not_hide_commands()
+    {
+        PermissionMemory.Programs("(( y = 1 << 2 ))\nrm -rf projects").ShouldBeNull();
+        PermissionMemory.Programs("echo $[1 << 2]\nrm -rf projects").ShouldBeNull();
+        PermissionMemory.Programs("case $x in a) rm y;; esac").ShouldBeNull();
+        // Joining one output to another on a closer is fine.
+        PermissionMemory.Programs("for f in a b; do echo $f; done 2>&1").ShouldBe(["echo"]);
+    }
+
+    [Fact]
+    public void Escapes_are_read_as_bash_reads_them()
+    {
+        // Inside double quotes a backslash escapes only $ ` " \, so a Windows path keeps its backslashes.
+        new PermissionMemory().IsAllowed("projects", Bash($"cat \"{Repo}\\projects\\a.csv\""), Folders).ShouldBeTrue();
+        // A path escaped out of the repository is still seen: .\./x is ../x.
+        new PermissionMemory().IsAllowed("projects", Bash("cat .\\./LabOps-Quotes/x"), Folders).ShouldBeFalse();
     }
 
     private static PermissionRequest Tool(string name) => new(name, JsonDocument.Parse("{}").RootElement, name);
