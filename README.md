@@ -9,6 +9,7 @@
 [![Downloads](https://img.shields.io/github/downloads/uw-maccosslab/LabOps/total?label=downloads&color=success)](https://github.com/uw-maccosslab/LabOps/releases)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
 [![Windows](https://img.shields.io/badge/platform-Windows-0078D6.svg)](https://github.com/uw-maccosslab/LabOps/releases/latest)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 A Windows app for the MacCoss Lab. Its **Projects** area tracks the lab's work in
 [LabOps-Projects](https://github.com/uw-maccosslab/LabOps-Projects): labs, their projects (one set of
@@ -186,3 +187,7 @@ dropping them there does.
 
 See [docs/](docs/README.md) for how the pieces fit together, and [CLAUDE.md](CLAUDE.md) for
 working on the code.
+
+## License
+
+LabOps is licensed under the [Apache License, Version 2.0](LICENSE).
